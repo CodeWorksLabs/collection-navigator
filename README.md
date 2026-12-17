@@ -1,0 +1,139 @@
+# Collection Navigator
+
+A CodeWorksLabs Discourse plugin for organizing substantial topic collections.
+Collections can span categories without moving topics, copying their contents or
+changing access permissions. The operator's editor manages one curated hierarchy;
+readers receive only the destinations they can access.
+
+## Current status
+
+Initial implementation, not released or approved for production installation.
+Local unit and schema checks do not establish installed Discourse compatibility.
+The native request and browser checks must run in the existing approved lab
+before a Repeal cutover. No production forum has been changed.
+
+## Features
+
+- Collection and group editor, existing-topic lookup, independent navigation labels.
+- Whole-branch and bulk moves, keyboard-accessible move/up/down controls.
+- Display categories and additional topic contexts separate from contained topics.
+- Manual fixed order; replies and topic activity do not reorder navigation.
+- Expansion defaults, reader-local stable-ID choices, temporary active/filter reveal.
+- Distinct disclosure and Overview links, collection selector and normal forum escape.
+- Import/export with validation, draft preview/change summary, saved-version restore.
+- Administrator-only writes and revision checks to refuse stale edits.
+- Batched server-side topic authorization before exposing navigation metadata.
+
+## Installation and configuration
+
+Install this directory as `plugins/collection-navigator` in an approved Discourse
+checkout using the forum's normal plugin process. The first installation requires
+the included migration to be applied by the ordinary web build; it creates two
+plugin tables. No data-container
+rebuild or unrelated infrastructure change is required.
+
+For Phil's live forums, **Phil runs all build/rebuild commands in his terminal**.
+Do not install this unqualified build on Repeal to substitute for lab verification.
+
+Once an installed build is qualified:
+
+1. Enable the `collection_navigator_enabled` site setting. New collections are
+   unpublished until their Published checkbox is saved.
+2. Open Admin → Plugins → Collection Navigator → Collections.
+3. Give the collection a name and a landing topic. Choose display categories and,
+   optionally, additional display topic IDs. Contained topics may be from other
+   categories; subcategories are not implicitly included.
+4. Add groups and existing topics. Choose a destination group before adding or
+   moving entries. Use checkboxes for bulk moves; Up/Down orders siblings. Moving
+   a selected group also moves its descendants, without changing their IDs.
+5. Leave a topic's navigation label blank to follow its current topic title. A
+   custom label stays independent. Groups may have optional Overview topic links.
+6. Choose initial expansion. Top-level only keeps the heading available and
+   groups closed; Collapsed also closes the collection heading. Per-group defaults
+   are optional. Existing reader preferences are not reset by default changes.
+7. Preview the draft and change summary. The preview is a structure preview, not
+   impersonation of a reader's permissions, and never writes reader preferences.
+8. Save. If another administrator saved first, export the draft and reload/merge;
+   stale edits are not silently accepted.
+9. Publish only after the structure is ready and any old sidebar provider has
+   been explicitly disabled for those contexts. No automatic provider migration
+   or dual synchronization is performed.
+
+## Reader behavior
+
+Preferences are browser-local and separated by collection and signed-in user;
+anonymous choices are separate. Storage failure falls back to in-memory choices.
+An active topic temporarily opens its ancestors, but an explicit close remains
+closed for that view. Another topic reveals its own path without overwriting
+saved choices. Filtering also reveals paths temporarily. Reset clears only the
+current reader's current collection preferences. Expand/Collapse all are saved
+actions. The collection heading itself can be closed.
+
+Topic links carry the collection identity as a query parameter for direct links
+and browser history. Underlying topic IDs, not slugs or labels, identify topics.
+Back to forum suppresses collection navigation for the current session until
+Show collection navigation is selected. Admin, profiles and chat retain Core's
+navigation. The ordinary Core sidebar remains available alongside the collection.
+No private Core method is overridden and no Documentation plugin is required.
+
+## Import, recovery and update
+
+Export saves a format-1 envelope containing collection identity, revision and the
+document. Import is into a draft only: inspect the summary and preview, then Save.
+An invalid import does not replace the draft or active saved collection. Importing
+into the same collection preserves item identities; importing into a new/different
+collection creates fresh identities. A topic has one topic-item placement within
+each collection; duplicate additions offer locating/moving the existing entry.
+
+Each successful save records an immutable version. Restoring a saved version
+creates a new revision; it does not erase history. Deleted/unlisted targets are
+reported in administration and omitted from reader navigation. A collection whose
+landing topic is inaccessible is not exposed. Empty groups with no accessible
+destinations are pruned. Linking a topic never grants access to it.
+
+Before updates, keep a Discourse backup and collection exports. The plugin does
+not drop data on disable. Disabling restores ordinary forum navigation, but does
+not recreate another plugin's old sidebar: keep that provider's saved configuration
+separately. If a future update changes the stored format, restoring only the old
+web image is not a full rollback; preserve the matching database/export as well.
+
+The first Repeal cutover is category 5, then 17 and 18, after lab verification and
+explicit provider handoff. Existing topic contents, URLs and discussions stay put.
+
+## Safeguards and format
+
+The format has a collection name, enabled state, display category/topic IDs,
+landing topic, initial expansion and flat item list. Items have stable UUIDs,
+parent UUID, sibling position, kind, optional label, topic/overview ID and optional
+group expansion default. Only internal integer topic references are accepted;
+labels are text, never executable HTML.
+
+Initial safety bounds are 4 MiB per document, 10,000 items, 64 levels and 500
+Unicode characters per label. These are explicit payload/tree-processing guards,
+not benchmarked performance claims or inherited Documentation plugin limits.
+Oversized/unsupported input is rejected, never silently truncated. The documented
+Repeal baseline (307 sections, approximately 75 groups) fits these bounds. Actual
+browser/mobile performance remains an installed verification item.
+
+## Development checks
+
+```text
+npm test
+ruby test/schema_test.rb
+```
+
+From the approved native Discourse checkout with the plugin installed:
+
+```text
+LOAD_PLUGINS=1 bundle exec rspec plugins/collection-navigator/spec
+```
+
+The native suite covers authorization, permission changes, unlisted/deleted
+destinations, atomic invalid saves, stale edits, cross-category content and
+version restoration. Do not call these tests executed until actual results exist.
+Browser acceptance additionally covers the native admin route/editor, keyboard
+and mobile disclosure/link behavior, long labels, history, storage failure,
+normal-navigation fallback and plugin disable. Reuse the approved environment;
+do not create a replacement runtime to bypass an unavailable lab.
+
+License: GPL-2.0-or-later. Copyright CodeWorksLabs.

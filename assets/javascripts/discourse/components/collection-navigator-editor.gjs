@@ -1,0 +1,798 @@
+import Component from "@glimmer/component";
+import { tracked } from "@glimmer/tracking";
+import { fn } from "@ember/helper";
+import { on } from "@ember/modifier";
+import { action } from "@ember/object";
+import { service } from "@ember/service";
+import { ajax } from "discourse/lib/ajax";
+import { popupAjaxError } from "discourse/lib/ajax-error";
+import { eq } from "discourse/truth-helpers";
+import {
+  addNode,
+  changeSummary,
+  freshDocument,
+  moveBranch,
+  ordered,
+  outline,
+  previewCollection,
+  removeBranches,
+} from "../lib/collection-editor";
+import { CollectionView } from "../lib/collection-navigation";
+import {
+  importDocument,
+  LIMITS,
+  validateDocument,
+} from "../lib/collection-validation";
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+export default class CollectionNavigatorEditor extends Component {
+  @service router;
+  @service dialog;
+
+  @tracked savedCatalog = null;
+  @tracked record = null;
+  @tracked draft = freshDocument();
+  @tracked references = {};
+  @tracked selected = [];
+  @tracked editingId = null;
+  @tracked find = "";
+  @tracked topicQuery = "";
+  @tracked results = [];
+  @tracked parent = "";
+  @tracked newLabel = "New group";
+  @tracked busy = false;
+  @tracked error = "";
+  @tracked message = "";
+  @tracked versions = [];
+  @tracked preview = null;
+  @tracked previewTick = 0;
+  lookupGeneration = 0;
+  allowExit = false;
+
+  constructor() {
+    super(...arguments);
+    window.addEventListener("beforeunload", this.beforeUnload);
+    this.router.on("routeWillChange", this.routeWillChange);
+  }
+
+  willDestroy() {
+    super.willDestroy(...arguments);
+    this.lookupGeneration++;
+    window.removeEventListener("beforeunload", this.beforeUnload);
+    this.router.off("routeWillChange", this.routeWillChange);
+  }
+
+  get catalog() {
+    return this.savedCatalog || this.args.catalog.collections;
+  }
+
+  get dirty() {
+    return (
+      JSON.stringify(this.draft) !==
+      JSON.stringify(this.record?.document || freshDocument())
+    );
+  }
+
+  @action
+  beforeUnload(event) {
+    if (this.dirty) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  }
+
+  @action
+  async routeWillChange(transition) {
+    if (!this.dirty || this.allowExit) {
+      return;
+    }
+    transition.abort();
+    if (
+      await this.dialog.yesNoConfirm({
+        message:
+          "Leave without saving this collection? Export your draft first if you need to keep it.",
+      })
+    ) {
+      this.allowExit = true;
+      transition.retry();
+    }
+  }
+
+  get rows() {
+    const needle = this.find.toLocaleLowerCase();
+    return outline(this.draft, this.references)
+      .filter(
+        (r) =>
+          !needle ||
+          `${r.title} ${r.topic_id || r.overview_topic_id || ""}`
+            .toLocaleLowerCase()
+            .includes(needle)
+      )
+      .map((r) => ({
+        ...r,
+        checked: this.selected.includes(r.id),
+        upLabel: `Move ${r.title} up`,
+        downLabel: `Move ${r.title} down`,
+        style: `padding-inline-start:min(${0.5 + r.depth * 1.25}rem, 35%);`,
+      }));
+  }
+
+  get groups() {
+    return outline(this.draft, this.references).filter(
+      (n) => n.kind === "group"
+    );
+  }
+
+  get editing() {
+    return this.draft.nodes.find((n) => n.id === this.editingId);
+  }
+
+  get isGroup() {
+    return this.editing?.kind === "group";
+  }
+
+  get expandedValue() {
+    return this.editing?.expanded == null
+      ? "inherit"
+      : String(this.editing.expanded);
+  }
+
+  get categories() {
+    return this.args.catalog.categories.map((c) => ({
+      ...c,
+      checked: this.draft.category_ids.includes(c.id),
+    }));
+  }
+
+  get topicContexts() {
+    return this.draft.topic_ids.join(", ");
+  }
+
+  get summary() {
+    const s = changeSummary(this.record?.document, this.draft);
+    return `${s.added} added · ${s.removed} removed · ${s.changed} changed${s.settings ? " · collection settings changed" : ""}`;
+  }
+
+  get previewRows() {
+    this.previewTick;
+    return (this.preview?.rows() || []).map((r) => ({
+      ...r,
+      style: `padding-inline-start:min(${0.5 + r.depth * 1.25}rem, 35%);`,
+    }));
+  }
+
+  setDraft(next) {
+    this.draft = next;
+    this.preview = null;
+    this.message = "";
+    this.error = "";
+  }
+
+  @action
+  field(key, event) {
+    let value =
+      event.target.type === "checkbox"
+        ? event.target.checked
+        : event.target.value;
+    if (key === "landing_topic_id") {
+      value = Number(value) || null;
+    }
+    this.setDraft({ ...this.draft, [key]: value });
+  }
+
+  @action
+  contexts(event) {
+    const ids = event.target.value
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    this.setDraft({ ...this.draft, topic_ids: ids });
+  }
+
+  @action
+  category(id, event) {
+    const ids = new Set(this.draft.category_ids);
+    if (event.target.checked) {
+      ids.add(id);
+    } else {
+      ids.delete(id);
+    }
+    this.setDraft({ ...this.draft, category_ids: [...ids] });
+  }
+
+  @action
+  text(key, event) {
+    const value = event.target.value;
+    if (key === "find") {
+      this.find = value;
+    }
+    if (key === "topicQuery") {
+      this.topicQuery = value;
+    }
+    if (key === "parent") {
+      this.parent = value;
+    }
+    if (key === "newLabel") {
+      this.newLabel = value;
+    }
+  }
+
+  @action
+  select(id, event) {
+    const ids = new Set(this.selected);
+    if (event.target.checked) {
+      ids.add(id);
+    } else {
+      ids.delete(id);
+    }
+    this.selected = [...ids];
+  }
+
+  @action
+  edit(id) {
+    this.editingId = id;
+  }
+
+  @action
+  itemField(key, event) {
+    let value = event.target.value;
+    if (key === "label") {
+      value = value || null;
+    }
+    if (key === "overview_topic_id" || key === "topic_id") {
+      value = Number(value) || null;
+    }
+    if (key === "expanded") {
+      value = value === "inherit" ? null : value === "true";
+    }
+    this.setDraft({
+      ...this.draft,
+      nodes: this.draft.nodes.map((n) =>
+        n.id === this.editingId ? { ...n, [key]: value } : n
+      ),
+    });
+  }
+
+  @action
+  addGroup() {
+    try {
+      this.setDraft(
+        addNode(this.draft, {
+          kind: "group",
+          label: this.newLabel,
+          parent: this.parent || null,
+        })
+      );
+    } catch (e) {
+      this.error = e.message;
+    }
+  }
+
+  @action
+  addTopic(topic) {
+    try {
+      this.setDraft(
+        addNode(this.draft, {
+          kind: "topic",
+          topicId: topic.id,
+          parent: this.parent || null,
+        })
+      );
+      this.references = {
+        ...this.references,
+        [topic.id]: { title: topic.title, visible: topic.visible },
+      };
+    } catch (e) {
+      this.error = e.message;
+      this.find = String(topic.id);
+    }
+  }
+
+  @action
+  async lookup() {
+    const generation = ++this.lookupGeneration;
+    try {
+      const query = this.topicQuery.trim();
+      const data = await ajax("/collection-navigator/admin/topics.json", {
+        data: /^\d+$/.test(query) ? { id: Number(query) } : { q: query },
+      });
+      if (!this.isDestroying && generation === this.lookupGeneration) {
+        this.results = data.topics;
+      }
+    } catch (e) {
+      popupAjaxError(e);
+    }
+  }
+
+  @action
+  moveSelected() {
+    try {
+      this.setDraft(moveBranch(this.draft, this.selected, this.parent || null));
+    } catch (e) {
+      this.error = e.message;
+    }
+  }
+
+  @action
+  nudge(id, delta) {
+    const node = this.draft.nodes.find((n) => n.id === id);
+    const siblings = ordered(this.draft.nodes, node.parent_id);
+    const at = siblings.findIndex((n) => n.id === id);
+    if (at + delta < 0 || at + delta >= siblings.length) {
+      return;
+    }
+    const target = siblings[delta < 0 ? at - 1 : at + 2]?.id || null;
+    this.setDraft(moveBranch(this.draft, [id], node.parent_id, target));
+  }
+
+  @action
+  async removeSelected() {
+    if (
+      !this.selected.length ||
+      !(await this.dialog.yesNoConfirm({
+        message:
+          "Remove selected navigation entries and their branches? No topics will be deleted.",
+      }))
+    ) {
+      return;
+    }
+    this.setDraft(removeBranches(this.draft, this.selected));
+    if (!this.draft.nodes.some((n) => n.id === this.parent)) {
+      this.parent = "";
+    }
+    this.selected = [];
+    this.editingId = null;
+  }
+
+  @action
+  async load(event) {
+    if (
+      this.dirty &&
+      !(await this.dialog.yesNoConfirm({
+        message: "Discard unsaved collection edits?",
+      }))
+    ) {
+      event.target.value = this.record?.id || "";
+      return;
+    }
+    const id = event.target.value;
+    if (!id) {
+      this.record = null;
+      this.references = {};
+      this.setDraft(freshDocument());
+      this.selected = [];
+      this.editingId = null;
+      this.parent = "";
+      this.versions = [];
+      return;
+    }
+    this.busy = true;
+    try {
+      this.accept(
+        await ajax(`/collection-navigator/admin/collections/${id}.json`)
+      );
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  accept(data) {
+    this.record = data;
+    this.references = data.references;
+    this.draft = clone(data.document);
+    this.selected = [];
+    this.editingId = null;
+    this.parent = "";
+    this.preview = null;
+    this.versions = [];
+    this.error = "";
+  }
+
+  @action
+  async save() {
+    if (this.busy) {
+      return;
+    }
+    try {
+      validateDocument(this.draft);
+    } catch (e) {
+      this.error = e.message;
+      return;
+    }
+    if (
+      !(await this.dialog.yesNoConfirm({
+        message: `Save this navigation? ${this.summary}`,
+      }))
+    ) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const id = this.record?.id;
+      const data = await ajax(
+        `/collection-navigator/admin/collections${id ? `/${id}` : ""}.json`,
+        {
+          type: id ? "PUT" : "POST",
+          contentType: "application/json",
+          data: JSON.stringify({
+            document: this.draft,
+            expected_revision: this.record?.revision,
+          }),
+        }
+      );
+      this.accept(data);
+      const catalog = await ajax(
+        "/collection-navigator/admin/collections.json"
+      );
+      this.savedCatalog = catalog.collections;
+      this.message = `Saved revision ${data.revision}.`;
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  @action
+  exportDraft() {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            format: 1,
+            collection_id: this.record?.id || null,
+            revision: this.record?.revision || null,
+            document: this.draft,
+          },
+          null,
+          2
+        ),
+      ],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "collection-navigator.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  @action
+  async importFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    try {
+      if (file.size > LIMITS.bytes + 65536) {
+        throw new Error("Import exceeds the file-size limit.");
+      }
+      const document = importDocument(await file.text(), this.record?.id);
+      const summary = changeSummary(this.draft, document);
+      if (
+        await this.dialog.yesNoConfirm({
+          message: `Replace this DRAFT with the import? ${summary.added} added · ${summary.removed} removed · ${summary.changed} changed. Nothing is published until Save.`,
+        })
+      ) {
+        this.setDraft(document);
+        this.selected = [];
+        this.editingId = null;
+        this.parent = "";
+        this.message =
+          "Imported into draft. Review the outline and preview before saving. Missing topic references are checked by the server on Save.";
+      }
+    } catch (e) {
+      this.error = e.message;
+    }
+    event.target.value = "";
+  }
+
+  @action
+  async showPreview() {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      validateDocument(this.draft);
+      const result = await ajax("/collection-navigator/admin/preview.json", {
+        type: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ document: this.draft }),
+      });
+      this.references = result.references;
+      this.message =
+        result.missing_topic_ids.length || result.unlisted_topic_ids.length
+          ? `Missing topics: ${result.missing_topic_ids.join(", ") || "none"}. Unlisted topics (hidden from readers): ${result.unlisted_topic_ids.join(", ") || "none"}.`
+          : "All topic references exist. Reader permissions still apply at viewing time.";
+      this.preview = new CollectionView(
+        previewCollection(this.draft, this.references),
+        { preview: true }
+      );
+    } catch (e) {
+      this.error = e.message || "Unable to validate preview.";
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  @action
+  previewToggle(row) {
+    this.preview.toggle(row.id, row.open);
+    this.previewTick++;
+  }
+
+  @action
+  previewTopic(event) {
+    this.preview.setTopic(Number(event.target.value));
+    this.previewTick++;
+  }
+
+  @action
+  async history() {
+    try {
+      this.versions = (
+        await ajax(
+          `/collection-navigator/admin/collections/${this.record.id}/versions.json`
+        )
+      ).versions;
+    } catch (e) {
+      popupAjaxError(e);
+    }
+  }
+
+  @action
+  async restore(revision) {
+    if (
+      this.busy ||
+      !(await this.dialog.yesNoConfirm({
+        message: `Restore saved revision ${revision} as a new revision? Unsaved edits will be replaced. Export your draft first if needed.`,
+      }))
+    ) {
+      return;
+    }
+    this.busy = true;
+    try {
+      this.accept(
+        await ajax(
+          `/collection-navigator/admin/collections/${this.record.id}/restore/${revision}.json`,
+          { type: "POST", data: { expected_revision: this.record.revision } }
+        )
+      );
+      this.message = `Restored as revision ${this.record.revision}.`;
+    } catch (e) {
+      popupAjaxError(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  <template>
+    <section class="cn-editor">
+      <h1>Collection Navigator</h1>
+      <p>Organize existing topics. Saving navigation never moves or edits the
+        topics themselves.</p>
+      <label>Collection<select
+          value={{this.record.id}}
+          disabled={{this.busy}}
+          {{on "change" this.load}}
+        ><option value="" selected={{if this.record false true}}>Create a
+            collection</option>{{#each this.catalog as |c|}}<option
+              value={{c.id}}
+              selected={{eq c.id this.record.id}}
+            >{{c.name}}
+              · revision
+              {{c.revision}}</option>{{/each}}</select></label>
+      {{#if this.error}}<p
+          role="alert"
+          class="cn-error"
+        >{{this.error}}</p>{{/if}}
+      {{#if this.message}}<p role="status">{{this.message}}</p>{{/if}}
+      <fieldset disabled={{this.busy}}>
+        <legend>Collection settings</legend>
+        <label>Name<input
+            value={{this.draft.name}}
+            maxlength="500"
+            {{on "input" (fn this.field "name")}}
+          /></label>
+        <label><input
+            type="checkbox"
+            checked={{this.draft.enabled}}
+            {{on "change" (fn this.field "enabled")}}
+          />
+          Published (also requires the plugin site setting)</label>
+        <label>Landing topic ID<input
+            type="number"
+            min="1"
+            value={{this.draft.landing_topic_id}}
+            {{on "input" (fn this.field "landing_topic_id")}}
+          /></label>
+        <label>Initial expansion<select
+            value={{this.draft.initial_expansion}}
+            {{on "change" (fn this.field "initial_expansion")}}
+          ><option
+              value="expanded"
+              selected={{eq this.draft.initial_expansion "expanded"}}
+            >Expanded</option><option
+              value="top_level"
+              selected={{eq this.draft.initial_expansion "top_level"}}
+            >Top-level only (groups closed)</option><option
+              value="collapsed"
+              selected={{eq this.draft.initial_expansion "collapsed"}}
+            >Collapsed</option></select></label>
+        <fieldset><legend>Display categories (not a restriction on collection
+            contents)</legend><div class="cn-category-options">{{#each
+              this.categories
+              as |category|
+            }}<label><input
+                  type="checkbox"
+                  checked={{category.checked}}
+                  {{on "change" (fn this.category category.id)}}
+                />{{category.name}}
+                ({{category.id}})</label>{{/each}}</div></fieldset>
+        <label>Additional display topic IDs (comma separated)<input
+            value={{this.topicContexts}}
+            {{on "change" this.contexts}}
+          /></label>
+        <p>Linked topics can come from any category. Access still follows
+          Discourse permissions. Subcategories are not included automatically.</p>
+      </fieldset>
+      <fieldset disabled={{this.busy}}>
+        <legend>Organize</legend>
+        <label>Destination group<select
+            value={{this.parent}}
+            {{on "change" (fn this.text "parent")}}
+          ><option value="" selected={{eq this.parent ""}}>Collection root</option>{{#each
+              this.groups
+              as |group|
+            }}<option
+                value={{group.id}}
+                selected={{eq group.id this.parent}}
+              >{{group.pathLabel}}</option>{{/each}}</select></label>
+        <label>New group label<input
+            value={{this.newLabel}}
+            {{on "input" (fn this.text "newLabel")}}
+          /></label><button type="button" {{on "click" this.addGroup}}>Add group</button>
+        <label>Find existing topics by title or ID<input
+            value={{this.topicQuery}}
+            {{on "input" (fn this.text "topicQuery")}}
+          /></label><button type="button" {{on "click" this.lookup}}>Find topics</button>
+        <ul>{{#each this.results as |topic|}}<li>{{topic.title}}
+              (#{{topic.id}})
+              <button type="button" {{on "click" (fn this.addTopic topic)}}>Add
+                topic</button></li>{{/each}}</ul>
+        <div class="cn-actions"><button
+            type="button"
+            {{on "click" this.moveSelected}}
+          >Move selected branches to destination</button><button
+            type="button"
+            {{on "click" this.removeSelected}}
+          >Remove selected navigation entries</button></div>
+        <label>Find in this collection (title or topic ID)<input
+            type="search"
+            value={{this.find}}
+            {{on "input" (fn this.text "find")}}
+          /></label>
+        <ul class="cn-editor-outline">{{#each this.rows key="id" as |row|}}<li
+              style={{row.style}}
+            >
+              <label><input
+                  type="checkbox"
+                  checked={{row.checked}}
+                  {{on "change" (fn this.select row.id)}}
+                /><span class="sr-only">Select {{row.title}}</span></label>
+              <button
+                type="button"
+                class="cn-edit-item"
+                {{on "click" (fn this.edit row.id)}}
+              >{{row.title}}</button>
+              {{#if row.unavailable}}<span class="cn-error">Unavailable target</span>{{/if}}{{#if
+                row.unlisted
+              }}<span>Unlisted: hidden from readers</span>{{/if}}
+              <button
+                type="button"
+                aria-label={{row.upLabel}}
+                {{on "click" (fn this.nudge row.id -1)}}
+              >↑</button><button
+                type="button"
+                aria-label={{row.downLabel}}
+                {{on "click" (fn this.nudge row.id 1)}}
+              >↓</button>
+            </li>{{/each}}</ul>
+        {{#if this.editing}}<fieldset><legend>Edit item</legend>
+            <label>Navigation label<input
+                value={{this.editing.label}}
+                maxlength="500"
+                {{on "input" (fn this.itemField "label")}}
+              /></label><p>Leave a topic label blank to follow its current
+              title.</p>
+            {{#if this.isGroup}}
+              <label>Overview topic ID (optional)<input
+                  type="number"
+                  min="1"
+                  value={{this.editing.overview_topic_id}}
+                  {{on "change" (fn this.itemField "overview_topic_id")}}
+                /></label>
+              <label>Group initial expansion<select
+                  value={{this.expandedValue}}
+                  {{on "change" (fn this.itemField "expanded")}}
+                ><option
+                    value="inherit"
+                    selected={{eq this.expandedValue "inherit"}}
+                  >Collection default</option><option
+                    value="true"
+                    selected={{eq this.expandedValue "true"}}
+                  >Expanded</option><option
+                    value="false"
+                    selected={{eq this.expandedValue "false"}}
+                  >Collapsed</option></select></label>
+            {{else}}<label>Topic ID<input
+                  type="number"
+                  min="1"
+                  value={{this.editing.topic_id}}
+                  {{on "change" (fn this.itemField "topic_id")}}
+                /></label>{{/if}}
+          </fieldset>{{/if}}
+      </fieldset>
+      <fieldset disabled={{this.busy}}><legend>Import, export and preview</legend>
+        <label>Import navigation JSON into this draft<input
+            type="file"
+            accept="application/json,.json"
+            {{on "change" this.importFile}}
+          /></label>
+        <button type="button" {{on "click" this.exportDraft}}>Export current
+          draft</button><button
+          type="button"
+          {{on "click" this.showPreview}}
+        >Preview draft</button>
+        <p>Imports from another collection receive fresh item identities.
+          Same-collection exports preserve identities. Imports do not publish
+          until Save.</p>
+        {{#if this.preview}}<section
+            class="cn-preview"
+            aria-label="Draft preview"
+          ><h2>{{this.draft.name}}</h2><p>Structure preview only; reader
+              permissions are applied by the server after publishing. No reader
+              preferences are changed here.</p>
+            <label>Preview active topic ID<input
+                type="number"
+                min="1"
+                {{on "change" this.previewTopic}}
+              /></label>
+            <ul>{{#each this.previewRows key="id" as |row|}}<li
+                  style={{row.style}}
+                >{{#if row.group}}<button
+                      type="button"
+                      aria-expanded={{row.open}}
+                      {{on "click" (fn this.previewToggle row)}}
+                    >{{if row.open "▾" "▸"}} {{row.label}}</button>{{else}}<span
+                    >{{row.label}}</span>{{/if}}</li>{{/each}}</ul>
+          </section>{{/if}}
+      </fieldset>
+      <p>{{this.summary}}</p><button
+        type="button"
+        class="btn btn-primary"
+        disabled={{this.busy}}
+        {{on "click" this.save}}
+      >Save collection</button>
+      {{#if this.record}}<button
+          type="button"
+          disabled={{this.busy}}
+          {{on "click" this.history}}
+        >Saved versions</button><ul>{{#each this.versions as |version|}}<li
+            >Revision
+              {{version.revision}}
+              ·
+              {{version.created_at}}
+              <button
+                type="button"
+                disabled={{this.busy}}
+                {{on "click" (fn this.restore version.revision)}}
+              >Restore</button></li>{{/each}}</ul>{{/if}}
+    </section>
+  </template>
+}

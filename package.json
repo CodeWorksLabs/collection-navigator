@@ -1,0 +1,24 @@
+{
+  "name": "collection-navigator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/unit/*.test.js",
+    "test:schema": "ruby test/schema_test.rb",
+    "lint:js": "eslint assets admin test --max-warnings 0",
+    "lint:templates": "ember-template-lint assets admin --no-error-on-unmatched-pattern",
+    "lint:css": "stylelint assets/stylesheets/**/*.scss",
+    "format:check": "prettier \"**/*.{js,gjs,json,scss,yml,md,mjs,cjs}\" --check"
+  },
+  "devDependencies": {
+    "@discourse/lint-configs": "2.43.0",
+    "ember-template-lint": "7.9.3",
+    "eslint": "9.39.2",
+    "prettier": "3.8.1",
+    "stylelint": "17.4.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

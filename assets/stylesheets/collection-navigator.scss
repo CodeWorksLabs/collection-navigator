@@ -1,0 +1,156 @@
+.collection-navigator {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--primary-low);
+
+  label {
+    display: block;
+    margin-bottom: 0.65rem;
+  }
+
+  input,
+  select {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .cn-tree {
+    list-style: none;
+    margin: 0.75rem 0;
+    padding: 0;
+  }
+
+  .cn-tree li {
+    padding-block: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .cn-tree a,
+  .cn-disclosure {
+    color: var(--primary);
+    white-space: normal;
+    text-align: start;
+  }
+
+  .cn-disclosure {
+    display: flex;
+    gap: 0.35rem;
+    align-items: flex-start;
+    background: none;
+    border: 0;
+    padding: 0.25rem 0;
+    width: 100%;
+  }
+
+  .cn-active {
+    background: var(--tertiary-low);
+    border-inline-start: 3px solid var(--tertiary);
+  }
+
+  .cn-overview {
+    display: block;
+    margin-inline-start: 1rem;
+    font-size: var(--font-down-1);
+  }
+
+  .cn-path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: var(--font-down-1);
+  }
+
+  .cn-path span + span::before {
+    content: " / ";
+  }
+}
+
+.cn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.65rem;
+}
+
+.collection-navigator button,
+.cn-editor button {
+  cursor: pointer;
+}
+
+.collection-navigator :focus-visible,
+.cn-editor :focus-visible {
+  outline: 2px solid var(--tertiary);
+  outline-offset: 2px;
+}
+
+.cn-editor {
+  max-width: 80rem;
+
+  fieldset {
+    border: 1px solid var(--primary-low);
+    padding: 1rem;
+    margin-block: 1rem;
+    min-width: 0;
+  }
+
+  label {
+    display: block;
+    margin-block: 0.5rem;
+  }
+
+  input:not([type="checkbox"]),
+  select {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  input[type="checkbox"] {
+    margin-inline-end: 0.5rem;
+  }
+
+  .cn-editor-outline {
+    list-style: none;
+    padding: 0;
+    max-height: 65vh;
+    overflow: auto;
+  }
+
+  .cn-editor-outline li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.3rem;
+    border-bottom: 1px solid var(--primary-low);
+  }
+
+  .cn-edit-item {
+    background: none;
+    border: 0;
+    color: var(--tertiary);
+    text-align: start;
+    overflow-wrap: anywhere;
+    flex: 1 1 12rem;
+  }
+
+  .cn-category-options {
+    max-height: 15rem;
+    overflow: auto;
+  }
+
+  .cn-preview {
+    border: 1px dashed var(--primary-medium);
+    padding: 1rem;
+  }
+
+  .cn-preview ul {
+    list-style: none;
+    padding: 0;
+    max-height: 60vh;
+    overflow: auto;
+  }
+
+  .cn-error {
+    color: var(--danger);
+  }
+}

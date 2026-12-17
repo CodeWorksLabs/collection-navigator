@@ -1,0 +1,4 @@
+plugins:
+  collection_navigator_enabled:
+    default: false
+    client: true
