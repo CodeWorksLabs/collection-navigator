@@ -9,9 +9,13 @@ readers receive only the destinations they can access.
 
 Initial implementation, not released or approved for production installation.
 Ten native request examples pass on the recorded Discourse 2026.10.0-latest
-lab build (`acf8e701`), alongside the local unit and schema checks. Installed
-editor/reader browser acceptance is still incomplete; those results do not
-establish compatibility with other Core versions or production readiness.
+lab build (`acf8e701`), alongside the local unit and schema checks. Live browser
+checks covered editor saving, version restore, stale-edit refusal, draft import,
+reader preferences and a synthetic 307-topic/75-group collection, including a
+390-pixel-wide navigation menu. These observations do not establish compatibility
+with other Core versions or production readiness. Native phone/assistive-technology,
+anonymous preference isolation, storage-failure and disable/fallback checks remain
+unverified; client download confirmation and browser Forward were not confirmed.
 No production forum has been changed.
 
 ## Features
@@ -73,6 +77,9 @@ actions. The collection heading itself can be closed.
 
 Topic links carry the collection identity as a query parameter for direct links
 and browser history. Underlying topic IDs, not slugs or labels, identify topics.
+Collection links and selector changes use ordinary page navigation to retain that
+parameter, without overriding Core routing. Use canonical topic URLs: Core's short
+numeric topic redirects were observed dropping the collection parameter.
 Back to forum suppresses collection navigation for the current session until
 Show collection navigation is selected. Admin, profiles and chat retain Core's
 navigation. The ordinary Core sidebar remains available alongside the collection.

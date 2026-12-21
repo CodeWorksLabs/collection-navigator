@@ -139,7 +139,6 @@ export default class CollectionNavigatorService extends Service {
     this.selected = id;
     this.suppressed = false;
     const url = collectionUrl(selected.landing_url, id);
-    this.router.transitionTo(url);
-    this.refresh(url);
+    window.location.assign(url);
   }
 }

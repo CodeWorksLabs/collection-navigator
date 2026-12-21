@@ -84,7 +84,7 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async routeWillChange(transition) {
-    if (!this.dirty || this.allowExit) {
+    if (transition.isAborted || !this.dirty || this.allowExit) {
       return;
     }
     transition.abort();
@@ -767,7 +767,7 @@ export default class CollectionNavigatorEditor extends Component {
                   style={{row.style}}
                 >{{#if row.group}}<button
                       type="button"
-                      aria-expanded={{row.open}}
+                      aria-expanded={{if row.open "true" "false"}}
                       {{on "click" (fn this.previewToggle row)}}
                     >{{if row.open "▾" "▸"}} {{row.label}}</button>{{else}}<span
                     >{{row.label}}</span>{{/if}}</li>{{/each}}</ul>

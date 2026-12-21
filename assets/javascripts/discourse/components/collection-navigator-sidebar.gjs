@@ -3,7 +3,6 @@ import { fn } from "@ember/helper";
 import { on } from "@ember/modifier";
 import { action } from "@ember/object";
 import { service } from "@ember/service";
-import DiscourseURL from "discourse/lib/url";
 import { eq } from "discourse/truth-helpers";
 import { collectionUrl } from "../lib/collection-navigation";
 
@@ -39,9 +38,7 @@ export default class CollectionNavigatorSidebar extends Component {
 
   @action
   link(event) {
-    const close = this.args.outletArgs?.toggleNavigationMenu;
     if (
-      !close ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
@@ -50,12 +47,13 @@ export default class CollectionNavigatorSidebar extends Component {
     ) {
       return;
     }
-    // The hamburger outlet supplies its own closer. Handle this event here so
-    // Core's document click handler cannot toggle the same menu a second time.
+    // Core's topic SPA routing does not retain this plugin's query parameter.
+    // Use ordinary page navigation, retaining canonical URLs and browser history.
     event.preventDefault();
     event.stopPropagation();
-    DiscourseURL.routeTo(event.currentTarget.getAttribute("href"));
-    close();
+    const url = event.currentTarget.getAttribute("href");
+    this.args.outletArgs?.toggleNavigationMenu?.();
+    window.location.assign(url);
   }
 
   get landingUrl() {
@@ -113,7 +111,7 @@ export default class CollectionNavigatorSidebar extends Component {
         <div data-sidebar-keep-open><button
             type="button"
             class="cn-disclosure"
-            aria-expanded={{this.rootOpen}}
+            aria-expanded={{if this.rootOpen "true" "false"}}
             data-sidebar-keep-open
             {{on "click" this.toggleRoot}}
           >{{if this.rootOpen "▾" "▸"}}
@@ -174,7 +172,7 @@ export default class CollectionNavigatorSidebar extends Component {
                   <button
                     type="button"
                     class="cn-disclosure"
-                    aria-expanded={{row.open}}
+                    aria-expanded={{if row.open "true" "false"}}
                     data-sidebar-keep-open
                     {{on "click" (fn this.toggle row)}}
                   >

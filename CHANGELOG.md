@@ -9,6 +9,12 @@
 - Load plugin libraries before Rails eager loading and use a saved-revision model
   name that does not collide with Core's inflections.
 - Serve the editor's direct HTML route and cover it in the native request suite.
+- Expose explicit open/closed accessibility states on reader and preview controls.
+- Ignore already-aborted transitions in the unsaved-editor navigation guard.
+- Retain collection URL context through ordinary page navigation for links and
+  selector changes, without a Core routing override.
 
-Ten native request examples pass on the recorded lab Core. Installed browser
-acceptance and production qualification remain incomplete.
+Ten native request examples pass on the recorded lab Core. Bounded live browser
+checks cover editor persistence/history/concurrency/import and large-collection
+navigation, including a narrow viewport. Remaining verification limits are listed
+in the README. This build is not released or qualified for production.
