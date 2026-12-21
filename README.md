@@ -8,9 +8,11 @@ readers receive only the destinations they can access.
 ## Current status
 
 Initial implementation, not released or approved for production installation.
-Local unit and schema checks do not establish installed Discourse compatibility.
-The native request and browser checks must run in the existing approved lab
-before a Repeal cutover. No production forum has been changed.
+Ten native request examples pass on the recorded Discourse 2026.10.0-latest
+lab build (`acf8e701`), alongside the local unit and schema checks. Installed
+editor/reader browser acceptance is still incomplete; those results do not
+establish compatibility with other Core versions or production readiness.
+No production forum has been changed.
 
 ## Features
 
@@ -135,5 +137,12 @@ Browser acceptance additionally covers the native admin route/editor, keyboard
 and mobile disclosure/link behavior, long labels, history, storage failure,
 normal-navigation fallback and plugin disable. Reuse the approved environment;
 do not create a replacement runtime to bypass an unavailable lab.
+
+For a native development fixture, building Core's Rolldown frontend is not enough
+to load a plugin's JavaScript. The existing Core plugin-asset task is
+`bundle exec rake assets:precompile:build_plugins`; it must run in the assigned
+fixture profile/database, without changing Core or relaxing compiler timeouts.
+Check actual plugin bundle readiness before interpreting missing client controls
+as a product behavior result.
 
 License: GPL-2.0-or-later. Copyright CodeWorksLabs.

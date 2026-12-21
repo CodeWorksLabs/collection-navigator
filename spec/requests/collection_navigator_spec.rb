@@ -45,7 +45,7 @@ RSpec.describe "Collection Navigator" do
     put "/collection-navigator/admin/collections/#{record.id}.json", params: { document: updated.merge("name" => "Stale"), expected_revision: 1 }, as: :json
     expect(response.status).to eq(409)
     expect(record.reload.document["name"]).to eq("Updated")
-    expect(CollectionNavigator::Version.where(collection_id: record.id).count).to eq(2)
+    expect(CollectionNavigator::SavedRevision.where(collection_id: record.id).count).to eq(2)
   end
 
   it "keeps invalid imports atomic and refuses new nonexistent targets" do
@@ -123,6 +123,13 @@ RSpec.describe "Collection Navigator" do
     expect(response.status).to eq(200)
     expect(response.parsed_body.dig("references", landing.id.to_s, "title")).to eq(landing.title)
     expect(CollectionNavigator::Collection.count).to eq(0)
-    expect(CollectionNavigator::Version.count).to eq(0)
+    expect(CollectionNavigator::SavedRevision.count).to eq(0)
+  end
+
+  it "serves the administrator editor HTML on a direct load" do
+    sign_in(admin)
+    get "/admin/plugins/collection-navigator/collections"
+    expect(response.status).to eq(200)
+    expect(response.media_type).to eq("text/html")
   end
 end

@@ -40,10 +40,10 @@ module CollectionNavigator
       render json: { format: Schema::FORMAT, collection_id: record.id, revision: record.revision, document: record.document }
     end
     def versions
-      render json: { versions: Version.where(collection_id: params[:id]).order(revision: :desc).pluck(:revision, :created_at, :user_id).map { |r, t, u| { revision: r, created_at: t, user_id: u } } }
+      render json: { versions: SavedRevision.where(collection_id: params[:id]).order(revision: :desc).pluck(:revision, :created_at, :user_id).map { |r, t, u| { revision: r, created_at: t, user_id: u } } }
     end
     def restore
-      previous = Version.find_by!(collection_id: params[:id], revision: params[:revision].to_i)
+      previous = SavedRevision.find_by!(collection_id: params[:id], revision: params[:revision].to_i)
       record = Store.write!(id: params[:id], expected_revision: params[:expected_revision].to_i, document: previous.document, actor: current_user, allow_missing_ids: Schema.topic_ids(previous.document))
       render json: detail(record)
     end

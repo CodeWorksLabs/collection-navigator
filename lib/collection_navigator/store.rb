@@ -23,7 +23,7 @@ module CollectionNavigator
         record.revision += 1 if record.persisted?
         record.document = document
         record.save!
-        Version.create!(collection_id: record.id, revision: record.revision, document: document, user_id: actor.id)
+        SavedRevision.create!(collection_id: record.id, revision: record.revision, document: document, user_id: actor.id)
         record
       end
     end

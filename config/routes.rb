@@ -15,4 +15,6 @@ CollectionNavigator::Engine.routes.draw do
 end
 Discourse::Application.routes.draw do
   mount ::CollectionNavigator::Engine, at: "/collection-navigator"
+  get "/admin/plugins/collection-navigator/collections" => "collection_navigator/admin#index",
+      constraints: AdminConstraint.new
 end
