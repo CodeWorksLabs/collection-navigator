@@ -16,5 +16,7 @@
 
 Ten native request examples pass on the recorded lab Core. Bounded live browser
 checks cover editor persistence/history/concurrency/import and large-collection
-navigation, including a narrow viewport. Remaining verification limits are listed
-in the README. This build is not released or qualified for production.
+navigation, including a narrow viewport. Follow-up checks confirm Back/Forward
+context, anonymous/signed-in preference separation, a valid real export artifact,
+and native disable/fallback/restore. Remaining verification limits are listed in
+the README. This build is not released or qualified for production.

@@ -12,11 +12,16 @@ Ten native request examples pass on the recorded Discourse 2026.10.0-latest
 lab build (`acf8e701`), alongside the local unit and schema checks. Live browser
 checks covered editor saving, version restore, stale-edit refusal, draft import,
 reader preferences and a synthetic 307-topic/75-group collection, including a
-390-pixel-wide navigation menu. These observations do not establish compatibility
-with other Core versions or production readiness. Native phone/assistive-technology,
-anonymous preference isolation, storage-failure and disable/fallback checks remain
-unverified; client download confirmation and browser Forward were not confirmed.
-No production forum has been changed.
+390-pixel-wide navigation menu. Follow-up checks confirmed browser Back/Forward
+collection context, separate anonymous and signed-in choices across reload/login,
+and ordinary topic/sidebar fallback while disabled, followed by restoration of the
+original enabled setting. A real browser-exported JSON file was saved and validated;
+the browser download-event API did not provide a completion receipt.
+
+These observations do not establish compatibility with other Core versions or
+production readiness. Native phone/touch, assistive technology and live browser
+storage-failure injection remain unverified; unavailable storage is covered by the
+local unit checks only. No production forum has been changed.
 
 ## Features
 
@@ -121,8 +126,10 @@ Initial safety bounds are 4 MiB per document, 10,000 items, 64 levels and 500
 Unicode characters per label. These are explicit payload/tree-processing guards,
 not benchmarked performance claims or inherited Documentation plugin limits.
 Oversized/unsupported input is rejected, never silently truncated. The documented
-Repeal baseline (307 sections, approximately 75 groups) fits these bounds. Actual
-browser/mobile performance remains an installed verification item.
+Repeal baseline (307 sections, approximately 75 groups) fits these bounds and was
+exercised in the installed lab, including a narrow viewport. The safety maxima and
+other datasets have not been performance-qualified; a narrow viewport is not a
+native-phone test.
 
 ## Development checks
 
