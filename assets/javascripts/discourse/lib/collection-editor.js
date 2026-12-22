@@ -11,6 +11,12 @@ export function freshDocument() {
   };
 }
 
+export function draftFromSaved(savedDocument) {
+  return savedDocument
+    ? JSON.parse(JSON.stringify(savedDocument))
+    : freshDocument();
+}
+
 export function ordered(nodes, parent = null) {
   return nodes
     .filter((n) => n.parent_id === parent)

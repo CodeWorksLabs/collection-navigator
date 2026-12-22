@@ -12,6 +12,7 @@ import {
   beginItemAdd,
   beginItemEdit,
   changeSummary,
+  draftFromSaved,
   freshDocument,
   itemEditChanged,
   moveBranch,
@@ -28,8 +29,6 @@ import {
   LIMITS,
   validateDocument,
 } from "../lib/collection-validation";
-
-const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export default class CollectionNavigatorEditor extends Component {
   @service router;
@@ -469,16 +468,7 @@ export default class CollectionNavigatorEditor extends Component {
     }
     const id = event.target.value;
     if (!id) {
-      this.record = null;
-      this.references = {};
-      this.setDraft(freshDocument());
-      this.moveUndo = null;
-      this.moveMessage = "";
-      this.selected = [];
-      this.itemEdit = null;
-      this.itemError = "";
-      this.parent = "";
-      this.versions = [];
+      this.resetNewDraft();
       return;
     }
     this.busy = true;
@@ -493,10 +483,52 @@ export default class CollectionNavigatorEditor extends Component {
     }
   }
 
+  resetNewDraft() {
+    this.record = null;
+    this.references = {};
+    this.setDraft(draftFromSaved());
+    this.moveUndo = null;
+    this.moveMessage = "";
+    this.selected = [];
+    this.itemEdit = null;
+    this.itemError = "";
+    this.parent = "";
+    this.versions = [];
+  }
+
+  @action
+  async cancelCollection() {
+    if (this.busy) {
+      return;
+    }
+    if (
+      this.dirty &&
+      !(await this.dialog.yesNoConfirm({
+        message:
+          "Discard all unsaved collection changes, including unfinished item edits?",
+      }))
+    ) {
+      return;
+    }
+    this.lookupGeneration++;
+    if (this.record) {
+      this.accept(this.record);
+      this.message = `Unsaved changes discarded. Showing loaded revision ${this.record.revision}.`;
+    } else {
+      this.resetNewDraft();
+      this.message =
+        "New collection draft discarded. No collection was created.";
+    }
+    this.find = "";
+    this.topicQuery = "";
+    this.results = [];
+    this.newLabel = "New group";
+  }
+
   accept(data) {
     this.record = data;
     this.references = data.references;
-    this.draft = clone(data.document);
+    this.draft = draftFromSaved(data.document);
     this.selected = [];
     this.itemEdit = null;
     this.itemError = "";
@@ -699,7 +731,6 @@ export default class CollectionNavigatorEditor extends Component {
 
   <template>
     <section class="cn-editor">
-      <h1>Collection Navigator</h1>
       <p>Organize existing topics. Saving navigation never moves or edits the
         topics themselves.</p>
       <label>Collection to edit<select
@@ -814,7 +845,7 @@ export default class CollectionNavigatorEditor extends Component {
         <p role="status" aria-live="polite">{{this.moveMessage}}</p>
         {{#if this.moveUndo}}<button
             type="button"
-            class="btn btn-default"
+            class="btn btn-default cn-secondary-action"
             disabled={{this.busy}}
             {{on "click" this.undoLastMove}}
           >Undo move</button>{{/if}}
@@ -906,7 +937,7 @@ export default class CollectionNavigatorEditor extends Component {
               >Apply to draft</button>
               <button
                 type="button"
-                class="btn btn-default"
+                class="btn btn-default cn-secondary-action"
                 {{on "click" this.cancelItem}}
               >Cancel</button>
             </div>
@@ -947,12 +978,18 @@ export default class CollectionNavigatorEditor extends Component {
                     >{{row.label}}</span>{{/if}}</li>{{/each}}</ul>
           </section>{{/if}}
       </fieldset>
-      <p>{{this.summary}}</p><button
-        type="button"
-        class="btn btn-primary"
-        disabled={{this.saveDisabled}}
-        {{on "click" this.save}}
-      >Save collection</button>
+      <p>{{this.summary}}</p><div class="cn-actions"><button
+          type="button"
+          class="btn btn-primary"
+          disabled={{this.saveDisabled}}
+          {{on "click" this.save}}
+        >Save collection</button><button
+          type="button"
+          class="btn btn-default cn-secondary-action"
+          title="Discard all unsaved collection changes"
+          disabled={{this.busy}}
+          {{on "click" this.cancelCollection}}
+        >Cancel</button></div>
       {{#if this.record}}<button
           type="button"
           disabled={{this.busy}}

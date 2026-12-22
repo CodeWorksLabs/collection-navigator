@@ -4,6 +4,9 @@
 
 ### Category-5 pilot follow-up
 
+- Add a whole-draft Cancel button beside Save collection, including new collection
+  cancellation. Give Undo and Cancel a visible resting background and border,
+  and show the page heading only once.
 - Add Undo move beside the destination-move confirmation. Restore only that
   move's placement, keeping other unsaved draft edits. State clearly that only
   the navigation order changes.

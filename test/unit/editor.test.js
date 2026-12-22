@@ -6,6 +6,7 @@ import {
   beginItemAdd,
   beginItemEdit,
   changeSummary,
+  draftFromSaved,
   freshDocument,
   itemEditChanged,
   moveBranch,
@@ -27,6 +28,33 @@ function sample() {
   d = addNode(d, { kind: "topic", topicId: 40, parent: id(1) }, () => id(3));
   return d;
 }
+
+test("collection Cancel restores an independent saved draft without changing saved data", () => {
+  const saved = sample();
+  const original = JSON.stringify(saved);
+  let draft = moveWithFeedback(draftFromSaved(saved), [id(3)], id(2)).document;
+  draft.name = "Unsaved collection name";
+  draft.nodes[0].label = "Unsaved label";
+  draft = removeBranches(draft, [id(1)]);
+  const restored = draftFromSaved(saved);
+  assert.deepEqual(restored, saved);
+  restored.nodes[0].label = "A later edit";
+  restored.category_ids.push(18);
+  assert.equal(JSON.stringify(saved), original);
+  assert.notDeepEqual(draft, saved);
+});
+
+test("cancelling new collection data resets to an independent unpublished empty draft", () => {
+  const first = draftFromSaved();
+  first.name = "Uncreated collection";
+  first.nodes.push({ id: id(9), kind: "group", label: "Uncreated item" });
+  const cancelled = draftFromSaved();
+  assert.deepEqual(cancelled, freshDocument());
+  assert.equal(cancelled.enabled, false);
+  assert.equal(cancelled.nodes.length, 0);
+  assert.equal(cancelled.category_ids.length, 0);
+  assert.equal(first.name, "Uncreated collection");
+});
 test("bulk moves preserve whole branches, IDs, and outline order", () => {
   const d = sample();
   const moved = moveBranch(d, [id(1), id(3)], id(2));

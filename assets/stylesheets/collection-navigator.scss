@@ -103,6 +103,19 @@
 .cn-editor {
   max-width: 80rem;
 
+  .cn-secondary-action.btn {
+    color: var(--primary);
+    background-color: var(--primary-low);
+    border: 1px solid var(--primary-high);
+    padding: 0.5em 0.75em;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--primary);
+      background-color: var(--primary-low-mid);
+    }
+  }
+
   fieldset {
     border: 1px solid var(--primary-low);
     padding: 1rem;

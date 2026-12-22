@@ -84,6 +84,10 @@ Once an installed build is qualified:
    impersonation of a reader's permissions, and never writes reader preferences.
 8. Save. If another administrator saved first, export the draft and reload/merge;
    stale edits are not silently accepted.
+   **Cancel**, beside Save collection, discards the whole unsaved draft after
+   confirmation and restores the loaded saved revision, including closing any
+   unfinished item panel. For a new collection it clears the draft without
+   creating a collection. Use **Undo move** instead to reverse only a move.
 9. Publish only after the structure is ready and any old sidebar provider has
    been explicitly disabled for those contexts. No automatic provider migration
    or dual synchronization is performed.
