@@ -8,9 +8,12 @@ import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import { eq } from "discourse/truth-helpers";
 import {
-  addNode,
+  applyItemEdit,
+  beginItemAdd,
+  beginItemEdit,
   changeSummary,
   freshDocument,
+  itemEditChanged,
   moveBranch,
   ordered,
   outline,
@@ -35,7 +38,8 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked draft = freshDocument();
   @tracked references = {};
   @tracked selected = [];
-  @tracked editingId = null;
+  @tracked itemEdit = null;
+  @tracked itemError = "";
   @tracked find = "";
   @tracked topicQuery = "";
   @tracked results = [];
@@ -70,8 +74,17 @@ export default class CollectionNavigatorEditor extends Component {
   get dirty() {
     return (
       JSON.stringify(this.draft) !==
-      JSON.stringify(this.record?.document || freshDocument())
+        JSON.stringify(this.record?.document || freshDocument()) ||
+      this.itemDirty
     );
+  }
+
+  get itemDirty() {
+    return itemEditChanged(this.itemEdit);
+  }
+
+  get saveDisabled() {
+    return this.busy || this.itemDirty;
   }
 
   @action
@@ -125,7 +138,17 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   get editing() {
-    return this.draft.nodes.find((n) => n.id === this.editingId);
+    return this.itemEdit?.node;
+  }
+
+  get itemDestination() {
+    if (!this.editing?.parent_id) {
+      return "Collection root";
+    }
+    return (
+      this.groups.find((group) => group.id === this.editing.parent_id)
+        ?.pathLabel || "Destination no longer exists"
+    );
   }
 
   get isGroup() {
@@ -229,9 +252,27 @@ export default class CollectionNavigatorEditor extends Component {
     this.selected = [...ids];
   }
 
+  async canReplaceItemEditor() {
+    return (
+      !this.itemDirty ||
+      (await this.dialog.yesNoConfirm({
+        message:
+          "Discard the unfinished item changes? Other collection draft changes will be kept.",
+      }))
+    );
+  }
+
   @action
-  edit(id) {
-    this.editingId = id;
+  async edit(id) {
+    if (this.editing?.id === id || !(await this.canReplaceItemEditor())) {
+      return;
+    }
+    try {
+      this.itemEdit = beginItemEdit(this.draft, id);
+      this.itemError = "";
+    } catch (e) {
+      this.error = e.message;
+    }
   }
 
   @action
@@ -246,47 +287,77 @@ export default class CollectionNavigatorEditor extends Component {
     if (key === "expanded") {
       value = value === "inherit" ? null : value === "true";
     }
-    this.setDraft({
-      ...this.draft,
-      nodes: this.draft.nodes.map((n) =>
-        n.id === this.editingId ? { ...n, [key]: value } : n
-      ),
-    });
+    this.itemEdit = {
+      ...this.itemEdit,
+      node: { ...this.editing, [key]: value },
+    };
+    this.itemError = "";
   }
 
   @action
-  addGroup() {
+  async addGroup() {
+    if (!(await this.canReplaceItemEditor())) {
+      return;
+    }
     try {
-      this.setDraft(
-        addNode(this.draft, {
-          kind: "group",
-          label: this.newLabel,
-          parent: this.parent || null,
-        })
-      );
+      this.itemEdit = beginItemAdd(this.draft, {
+        kind: "group",
+        label: this.newLabel,
+        parent: this.parent || null,
+      });
+      this.itemError = "";
     } catch (e) {
       this.error = e.message;
     }
   }
 
   @action
-  addTopic(topic) {
+  async addTopic(topic) {
+    if (!(await this.canReplaceItemEditor())) {
+      return;
+    }
     try {
-      this.setDraft(
-        addNode(this.draft, {
+      this.itemEdit = {
+        ...beginItemAdd(this.draft, {
           kind: "topic",
           topicId: topic.id,
           parent: this.parent || null,
-        })
-      );
-      this.references = {
-        ...this.references,
-        [topic.id]: { title: topic.title, visible: topic.visible },
+        }),
+        reference: topic,
       };
+      this.itemError = "";
     } catch (e) {
       this.error = e.message;
       this.find = String(topic.id);
     }
+  }
+
+  @action
+  applyItem() {
+    try {
+      const edit = this.itemEdit;
+      this.setDraft(applyItemEdit(this.draft, edit));
+      if (edit.reference && edit.node.topic_id === edit.reference.id) {
+        this.references = {
+          ...this.references,
+          [edit.reference.id]: {
+            title: edit.reference.title,
+            visible: edit.reference.visible,
+          },
+        };
+      }
+      this.itemEdit = null;
+      this.itemError = "";
+    } catch (e) {
+      this.itemError = e.message;
+    }
+  }
+
+  @action
+  cancelItem() {
+    this.itemEdit = null;
+    this.itemError = "";
+    this.message = "Item changes cancelled. The collection draft is unchanged.";
   }
 
   @action
@@ -342,7 +413,14 @@ export default class CollectionNavigatorEditor extends Component {
       this.parent = "";
     }
     this.selected = [];
-    this.editingId = null;
+    if (
+      this.itemEdit &&
+      !this.itemEdit.isNew &&
+      !this.draft.nodes.some((n) => n.id === this.editing.id)
+    ) {
+      this.itemEdit = null;
+      this.itemError = "";
+    }
   }
 
   @action
@@ -362,7 +440,8 @@ export default class CollectionNavigatorEditor extends Component {
       this.references = {};
       this.setDraft(freshDocument());
       this.selected = [];
-      this.editingId = null;
+      this.itemEdit = null;
+      this.itemError = "";
       this.parent = "";
       this.versions = [];
       return;
@@ -384,7 +463,8 @@ export default class CollectionNavigatorEditor extends Component {
     this.references = data.references;
     this.draft = clone(data.document);
     this.selected = [];
-    this.editingId = null;
+    this.itemEdit = null;
+    this.itemError = "";
     this.parent = "";
     this.preview = null;
     this.versions = [];
@@ -394,6 +474,11 @@ export default class CollectionNavigatorEditor extends Component {
   @action
   async save() {
     if (this.busy) {
+      return;
+    }
+    if (this.itemDirty) {
+      this.itemError =
+        "Apply the item changes to the draft or Cancel before saving the collection.";
       return;
     }
     try {
@@ -475,12 +560,13 @@ export default class CollectionNavigatorEditor extends Component {
       const summary = changeSummary(this.draft, document);
       if (
         await this.dialog.yesNoConfirm({
-          message: `Replace this DRAFT with the import? ${summary.added} added · ${summary.removed} removed · ${summary.changed} changed. Nothing is published until Save.`,
+          message: `Replace this DRAFT with the import and discard any unfinished item changes? ${summary.added} added · ${summary.removed} removed · ${summary.changed} changed. Nothing is published until Save.`,
         })
       ) {
         this.setDraft(document);
         this.selected = [];
-        this.editingId = null;
+        this.itemEdit = null;
+        this.itemError = "";
         this.parent = "";
         this.message =
           "Imported into draft. Review the outline and preview before saving. Missing topic references are checked by the server on Save.";
@@ -716,7 +802,19 @@ export default class CollectionNavigatorEditor extends Component {
                 {{on "click" (fn this.nudge row.id 1)}}
               >↓</button>
             </li>{{/each}}</ul>
-        {{#if this.editing}}<fieldset><legend>Edit item</legend>
+        {{#if this.editing}}<fieldset><legend>{{if
+                this.itemEdit.isNew
+                "Add item"
+                "Edit item"
+              }}</legend>
+            <p>Changes stay in this panel until Apply to draft. Cancel closes
+              the panel without changing the collection draft.</p>
+            {{#if this.itemEdit.isNew}}<p>Destination:
+                {{this.itemDestination}}</p>{{/if}}
+            {{#if this.itemError}}<p
+                role="alert"
+                class="cn-error"
+              >{{this.itemError}}</p>{{/if}}
             <label>Navigation label<input
                 value={{this.editing.label}}
                 maxlength="500"
@@ -749,6 +847,18 @@ export default class CollectionNavigatorEditor extends Component {
                   value={{this.editing.topic_id}}
                   {{on "change" (fn this.itemField "topic_id")}}
                 /></label>{{/if}}
+            <div class="cn-actions">
+              <button
+                type="button"
+                class="btn btn-primary"
+                {{on "click" this.applyItem}}
+              >Apply to draft</button>
+              <button
+                type="button"
+                class="btn btn-default"
+                {{on "click" this.cancelItem}}
+              >Cancel</button>
+            </div>
           </fieldset>{{/if}}
       </fieldset>
       <fieldset disabled={{this.busy}}><legend>Import, export and preview</legend>
@@ -789,7 +899,7 @@ export default class CollectionNavigatorEditor extends Component {
       <p>{{this.summary}}</p><button
         type="button"
         class="btn btn-primary"
-        disabled={{this.busy}}
+        disabled={{this.saveDisabled}}
         {{on "click" this.save}}
       >Save collection</button>
       {{#if this.record}}<button

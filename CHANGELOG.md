@@ -4,6 +4,9 @@
 
 ### Category-5 pilot follow-up
 
+- Add Apply to draft and Cancel controls to item editing and group/topic addition.
+  Pending item changes no longer modify the collection draft until applied.
+- Use a sitemap icon for the Collection Navigator admin sidebar entry.
 - Restore default view now reloads the current saved collection before resetting
   reader choices, rather than applying a possibly outdated tab snapshot.
 - Show an explicit Open button when the collection is closed and use the simpler

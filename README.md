@@ -23,8 +23,9 @@ These observations do not establish compatibility with other Core versions or
 production readiness. Native phone/touch, assistive technology and live browser
 storage-failure injection remain unverified; unavailable storage is covered by the
 local unit checks only. Historical checks do not establish execution of subsequent
-source changes. The return-action and editor-layout follow-up requires an updated
-installed build before its live behavior can be confirmed.
+source changes. Reader controls and expansion defaults have been checked in the
+category-5 pilot. The new Cancel/Apply item panels and admin icon require an
+updated installed build before their live behavior can be confirmed.
 
 ## Features
 
@@ -60,7 +61,10 @@ Once an installed build is qualified:
    content is not created or edited by the plugin. Choose display categories and,
    optionally, additional display topic IDs. Contained topics may be from other
    categories; subcategories are not implicitly included.
-4. Add groups and existing topics. Choose a destination group before adding or
+4. Add groups and existing topics. Item changes stay in the Add/Edit item panel
+   until **Apply to draft**; **Cancel** closes it without changing the collection
+   draft or earlier unsaved work. Apply or cancel unfinished item changes before
+   saving the collection. Choose a destination group before adding or
    moving entries. Use checkboxes for bulk moves; Up/Down orders siblings. Moving
    a selected group also moves its descendants, without changing their IDs.
 5. Leave a topic's navigation label blank to follow its current topic title. A

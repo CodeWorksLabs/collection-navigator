@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addNode,
+  applyItemEdit,
+  beginItemAdd,
+  beginItemEdit,
   changeSummary,
   freshDocument,
+  itemEditChanged,
   moveBranch,
   outline,
   removeBranches,
@@ -118,4 +122,139 @@ test("change summary reports draft mutation instead of publishing it", () => {
     changed: 1,
     settings: false,
   });
+});
+
+test("pending item edits can be cancelled without changing earlier collection draft work", () => {
+  const document = sample();
+  document.name = "Earlier unsaved collection name";
+  document.nodes[0].label = "Earlier unsaved item label";
+  const before = JSON.stringify(document);
+  let edit = beginItemEdit(document, id(1));
+  assert.equal(itemEditChanged(edit), false);
+  edit.node.label = "Pending replacement";
+  edit.node.expanded = true;
+  assert.equal(itemEditChanged(edit), true);
+  assert.equal(JSON.stringify(document), before);
+  edit = null;
+  assert.equal(itemEditChanged(edit), false);
+  assert.equal(JSON.stringify(document), before);
+});
+
+test("applying an item edit preserves identity, current structure and unrelated draft changes", () => {
+  const original = sample();
+  const edit = beginItemEdit(original, id(1));
+  edit.node.label = "Edited label";
+  edit.node.overview_topic_id = 12;
+  let current = moveBranch(original, [id(1)], id(2));
+  current = { ...current, name: "Unrelated rename" };
+  current = addNode(
+    current,
+    { kind: "group", label: "Unrelated addition" },
+    () => id(4)
+  );
+  const applied = applyItemEdit(current, edit);
+  const node = applied.nodes.find((n) => n.id === id(1));
+  assert.equal(node.label, "Edited label");
+  assert.equal(node.overview_topic_id, 12);
+  assert.equal(node.parent_id, id(2));
+  assert.equal(applied.name, "Unrelated rename");
+  assert.equal(
+    applied.nodes.find((n) => n.id === id(4)).label,
+    "Unrelated addition"
+  );
+  assert.equal(current.nodes.find((n) => n.id === id(1)).label, "A");
+  assert.equal(validateDocument(applied), applied);
+});
+
+test("new group stays outside the draft until Apply and cancellation leaves no entry", () => {
+  const document = sample();
+  const before = JSON.stringify(document);
+  let edit = beginItemAdd(
+    document,
+    { kind: "group", label: "Pending group" },
+    () => id(4)
+  );
+  assert.equal(itemEditChanged(edit), true);
+  assert.equal(
+    document.nodes.some((n) => n.id === id(4)),
+    false
+  );
+  edit = null;
+  assert.equal(JSON.stringify(document), before);
+  edit = beginItemAdd(document, { kind: "group", label: "Kept group" }, () =>
+    id(4)
+  );
+  const current = addNode(
+    document,
+    { kind: "group", label: "Another change" },
+    () => id(5)
+  );
+  const applied = applyItemEdit(current, edit);
+  assert.equal(applied.nodes.find((n) => n.id === id(4)).position, 3);
+  assert.equal(
+    applied.nodes.find((n) => n.id === id(5)).label,
+    "Another change"
+  );
+  assert.equal(validateDocument(applied), applied);
+});
+
+test("new topic is cancellable and Apply rechecks duplicates without partial changes", () => {
+  const document = sample();
+  const before = JSON.stringify(document);
+  const edit = beginItemAdd(
+    document,
+    { kind: "topic", topicId: 41, parent: id(2) },
+    () => id(4)
+  );
+  assert.equal(JSON.stringify(document), before);
+  const applied = applyItemEdit(document, edit);
+  assert.equal(applied.nodes.find((n) => n.id === id(4)).topic_id, 41);
+  const duplicate = addNode(document, { kind: "topic", topicId: 41 }, () =>
+    id(5)
+  );
+  const duplicateBefore = JSON.stringify(duplicate);
+  assert.throws(
+    () => applyItemEdit(duplicate, edit),
+    /already in the collection/
+  );
+  assert.equal(JSON.stringify(duplicate), duplicateBefore);
+  assert.equal(JSON.stringify(document), before);
+});
+
+test("item Apply keeps explicit collapsed choices and blank topic labels", () => {
+  const document = sample();
+  document.nodes[0].expanded = true;
+  document.nodes[2].label = "Custom topic label";
+  const group = beginItemEdit(document, id(1));
+  group.node.expanded = false;
+  const changedGroup = applyItemEdit(document, group);
+  assert.equal(changedGroup.nodes[0].expanded, false);
+  const topic = beginItemEdit(changedGroup, id(3));
+  topic.node.label = null;
+  const changedTopic = applyItemEdit(changedGroup, topic);
+  assert.equal(changedTopic.nodes[2].label, null);
+  assert.equal(changedTopic.nodes[2].topic_id, 40);
+  assert.equal(
+    outline(changedTopic, { 40: { title: "Current title" } })[1].title,
+    "Current title"
+  );
+  assert.equal(validateDocument(changedTopic), changedTopic);
+});
+
+test("item Apply refuses removed targets or destinations and keeps other draft work", () => {
+  const document = sample();
+  const edit = beginItemEdit(document, id(1));
+  edit.node.label = "Pending";
+  const removed = removeBranches(document, [id(1)]);
+  assert.throws(() => applyItemEdit(removed, edit), /no longer in the draft/);
+  const add = beginItemAdd(
+    document,
+    { kind: "group", label: "Pending child", parent: id(1) },
+    () => id(4)
+  );
+  assert.throws(() => applyItemEdit(removed, add), /existing group/);
+  assert.deepEqual(
+    removed.nodes.map((n) => n.id),
+    [id(2)]
+  );
 });

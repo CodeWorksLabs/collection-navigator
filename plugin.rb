@@ -7,6 +7,7 @@
 
 enabled_site_setting :collection_navigator_enabled
 register_asset "stylesheets/collection-navigator.scss"
+register_svg_icon "sitemap"
 add_admin_route "collection_navigator.title", "collection-navigator", use_new_show_route: true
 
 module ::CollectionNavigator

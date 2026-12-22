@@ -178,6 +178,91 @@ export function removeBranches(document, ids) {
   return { ...document, nodes };
 }
 
+export function beginItemEdit(document, id) {
+  const node = document.nodes.find((item) => item.id === id);
+  if (!node) {
+    throw new Error("This item is no longer in the draft.");
+  }
+  return { isNew: false, original: { ...node }, node: { ...node } };
+}
+
+export function beginItemAdd(document, options, uuid) {
+  const next = addNode(document, options, uuid);
+  return { isNew: true, original: null, node: { ...next.nodes.at(-1) } };
+}
+
+export function itemEditChanged(edit) {
+  return Boolean(
+    edit &&
+    (edit.isNew || JSON.stringify(edit.node) !== JSON.stringify(edit.original))
+  );
+}
+
+export function applyItemEdit(document, edit) {
+  if (!edit) {
+    throw new Error("Choose an item to edit or add first.");
+  }
+  const node = edit.node;
+  let current = document;
+  if (edit.isNew) {
+    if (document.nodes.some((item) => item.id === node.id)) {
+      throw new Error("This item identity is already in the draft.");
+    }
+    current = addNode(
+      document,
+      {
+        kind: node.kind,
+        label: node.label,
+        topicId: node.topic_id,
+        parent: node.parent_id,
+      },
+      () => node.id
+    );
+  } else if (
+    node.id !== edit.original.id ||
+    node.kind !== edit.original.kind ||
+    !document.nodes.some(
+      (item) => item.id === node.id && item.kind === node.kind
+    )
+  ) {
+    throw new Error(
+      "This item is no longer in the draft. Cancel and choose another item."
+    );
+  }
+  if (
+    node.kind === "topic" &&
+    current.nodes.some(
+      (item) =>
+        item.id !== node.id &&
+        item.kind === "topic" &&
+        item.topic_id === node.topic_id
+    )
+  ) {
+    throw new Error(
+      "This topic is already in the collection. Use Find to locate and move it."
+    );
+  }
+  const fields =
+    node.kind === "group"
+      ? ["label", "overview_topic_id", "expanded"]
+      : ["label", "topic_id"];
+  const changes = Object.fromEntries(
+    fields
+      .filter(
+        (key) =>
+          Object.hasOwn(node, key) &&
+          (edit.isNew || node[key] !== edit.original[key])
+      )
+      .map((key) => [key, node[key]])
+  );
+  return {
+    ...current,
+    nodes: current.nodes.map((item) =>
+      item.id === node.id ? { ...item, ...changes } : item
+    ),
+  };
+}
+
 export function previewCollection(document, references = {}) {
   const children = childIndex(document.nodes);
   const build = (parent) =>
