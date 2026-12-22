@@ -1,7 +1,10 @@
-.collection-navigator {
+.collection-navigator,
+.collection-navigator-return {
   padding: 0.75rem;
   border-bottom: 1px solid var(--primary-low);
+}
 
+.collection-navigator {
   label {
     display: block;
     margin-bottom: 0.65rem;
@@ -63,6 +66,19 @@
   .cn-path span + span::before {
     content: " / ";
   }
+
+  .cn-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-block-start: 0.65rem;
+  }
+}
+
+.cn-return-link {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
 }
 
 .cn-actions {
@@ -78,6 +94,7 @@
 }
 
 .collection-navigator :focus-visible,
+.collection-navigator-return :focus-visible,
 .cn-editor :focus-visible {
   outline: 2px solid var(--tertiary);
   outline-offset: 2px;
@@ -100,12 +117,47 @@
 
   input:not([type="checkbox"]),
   select {
+    display: block;
     max-width: 100%;
     box-sizing: border-box;
+    margin-block-start: 0.25rem;
+  }
+
+  input:not([type="checkbox"], [type="file"], [type="number"]) {
+    width: min(100%, 44rem);
+  }
+
+  input[type="number"] {
+    width: min(100%, 10rem);
+  }
+
+  select {
+    width: fit-content;
+    min-width: min(100%, 14rem);
+    max-width: min(100%, 36rem);
+  }
+
+  .cn-checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    max-width: 44rem;
   }
 
   input[type="checkbox"] {
-    margin-inline-end: 0.5rem;
+    display: inline-block;
+    flex: 0 0 1rem;
+    width: 1rem;
+    min-width: 1rem;
+    max-width: 1rem;
+    height: 1rem;
+    margin: 0.2em 0 0;
+  }
+
+  .cn-field-help {
+    max-width: 44rem;
+    margin-block: 0.25rem 0.75rem;
+    font-size: var(--font-down-1);
   }
 
   .cn-editor-outline {

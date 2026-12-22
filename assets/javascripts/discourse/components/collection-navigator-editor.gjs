@@ -576,7 +576,7 @@ export default class CollectionNavigatorEditor extends Component {
       <h1>Collection Navigator</h1>
       <p>Organize existing topics. Saving navigation never moves or edits the
         topics themselves.</p>
-      <label>Collection<select
+      <label>Collection to edit<select
           value={{this.record.id}}
           disabled={{this.busy}}
           {{on "change" this.load}}
@@ -587,6 +587,8 @@ export default class CollectionNavigatorEditor extends Component {
             >{{c.name}}
               · revision
               {{c.revision}}</option>{{/each}}</select></label>
+      <p class="cn-field-help">Choose an existing collection to edit, or create
+        a new unpublished collection.</p>
       {{#if this.error}}<p
           role="alert"
           class="cn-error"
@@ -594,23 +596,32 @@ export default class CollectionNavigatorEditor extends Component {
       {{#if this.message}}<p role="status">{{this.message}}</p>{{/if}}
       <fieldset disabled={{this.busy}}>
         <legend>Collection settings</legend>
-        <label>Name<input
+        <label>Collection name<input
             value={{this.draft.name}}
             maxlength="500"
             {{on "input" (fn this.field "name")}}
           /></label>
-        <label><input
+        <label class="cn-checkbox"><input
             type="checkbox"
+            aria-describedby="cn-publication-help"
             checked={{this.draft.enabled}}
             {{on "change" (fn this.field "enabled")}}
           />
-          Published (also requires the plugin site setting)</label>
-        <label>Landing topic ID<input
+          <span>Published</span></label>
+        <p id="cn-publication-help" class="cn-field-help">Applied when you save.
+          Unpublishing hides navigation; it does not delete topics or this
+          collection. The Collection Navigator site setting must also be
+          enabled.</p>
+        <label>Collection overview topic ID<input
             type="number"
             min="1"
+            aria-describedby="cn-overview-help"
             value={{this.draft.landing_topic_id}}
             {{on "input" (fn this.field "landing_topic_id")}}
           /></label>
+        <p id="cn-overview-help" class="cn-field-help">The existing topic opened
+          by Collection overview and Return to this collection. Its content is
+          not created or edited here.</p>
         <label>Initial expansion<select
             value={{this.draft.initial_expansion}}
             {{on "change" (fn this.field "initial_expansion")}}
@@ -624,16 +635,18 @@ export default class CollectionNavigatorEditor extends Component {
               value="collapsed"
               selected={{eq this.draft.initial_expansion "collapsed"}}
             >Collapsed</option></select></label>
+        <p class="cn-field-help">Used when the reader has no saved choices.
+          Reset expansion restores this default.</p>
         <fieldset><legend>Display categories (not a restriction on collection
             contents)</legend><div class="cn-category-options">{{#each
               this.categories
               as |category|
-            }}<label><input
+            }}<label class="cn-checkbox"><input
                   type="checkbox"
                   checked={{category.checked}}
                   {{on "change" (fn this.category category.id)}}
-                />{{category.name}}
-                ({{category.id}})</label>{{/each}}</div></fieldset>
+                /><span>{{category.name}}
+                  ({{category.id}})</span></label>{{/each}}</div></fieldset>
         <label>Additional display topic IDs (comma separated)<input
             value={{this.topicContexts}}
             {{on "change" this.contexts}}
@@ -680,7 +693,7 @@ export default class CollectionNavigatorEditor extends Component {
         <ul class="cn-editor-outline">{{#each this.rows key="id" as |row|}}<li
               style={{row.style}}
             >
-              <label><input
+              <label class="cn-checkbox"><input
                   type="checkbox"
                   checked={{row.checked}}
                   {{on "change" (fn this.select row.id)}}
@@ -711,7 +724,7 @@ export default class CollectionNavigatorEditor extends Component {
               /></label><p>Leave a topic label blank to follow its current
               title.</p>
             {{#if this.isGroup}}
-              <label>Overview topic ID (optional)<input
+              <label>Group overview topic ID (optional)<input
                   type="number"
                   min="1"
                   value={{this.editing.overview_topic_id}}

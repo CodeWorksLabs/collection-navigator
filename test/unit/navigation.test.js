@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  collectionReturnTarget,
   collectionUrl,
   CollectionView,
   pageContext,
@@ -132,7 +133,8 @@ test("reset only deletes current collection preference; all are explicit saved a
   saved.setItem("unrelated", "keep");
   const view = new CollectionView(collection(), { storage: saved });
   view.all(false);
-  assert.equal(view.rootOpen(), false);
+  assert.equal(view.rootOpen(), true);
+  assert.equal(view.rows().length, 2);
   view.all(true);
   assert.equal(view.rows().length, 5);
   view.reset();
@@ -223,4 +225,67 @@ test("collection identity survives topic history URLs without changing their top
     topic_id: 42,
   });
   assert.equal(collectionUrl(null, "selected"), null);
+});
+
+test("return destination keeps the overview and collection context outside Latest", () => {
+  const target = collectionReturnTarget(
+    { id: "enrolled", name: "Enrolled bill", landing_url: "/t/overview/12" },
+    7
+  );
+  assert.deepEqual(target, {
+    id: "enrolled",
+    name: "Enrolled bill",
+    url: "/t/overview/12?collection=enrolled",
+    reader: 7,
+  });
+  assert.equal(pageContext("/latest"), null);
+  assert.deepEqual(pageContext(target.url), {
+    collection_id: "enrolled",
+    topic_id: 12,
+  });
+  assert.equal(collectionReturnTarget(null), null);
+  for (const landing_url of [
+    "/latest",
+    "https://elsewhere.test/t/overview/12",
+    "mailto:reader@example.test",
+    "http://[",
+  ]) {
+    assert.equal(
+      collectionReturnTarget({ id: "a", name: "A", landing_url }),
+      null
+    );
+  }
+});
+
+test("collapse groups leaves controls available and saves branch choices without touching other readers", () => {
+  const saved = storage();
+  const view = new CollectionView(collection("expanded"), {
+    storage: saved,
+    reader: 1,
+  });
+  view.setTopic(42);
+  view.all(false);
+  assert.equal(view.rootOpen(), true);
+  assert.deepEqual(
+    view.rows().map((row) => [row.id, row.open]),
+    [
+      ["title", false],
+      ["other", false],
+    ]
+  );
+  const reloaded = new CollectionView(collection("expanded"), {
+    storage: saved,
+    reader: 1,
+  });
+  assert.equal(reloaded.rootOpen(), true);
+  assert.equal(reloaded.rows().length, 2);
+  assert.equal(
+    new CollectionView(collection("expanded"), {
+      storage: saved,
+      reader: 2,
+    }).rows().length,
+    5
+  );
+  view.reset();
+  assert.equal(view.rows().length, 5);
 });

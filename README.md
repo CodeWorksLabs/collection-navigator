@@ -7,7 +7,8 @@ readers receive only the destinations they can access.
 
 ## Current status
 
-Initial implementation, not released or approved for production installation.
+Initial implementation, not published as a release. A controlled category-5 pilot
+is running on Repeal; categories 17 and 18 have not been migrated to this plugin.
 Ten native request examples pass on the recorded Discourse 2026.10.0-latest
 lab build (`acf8e701`), alongside the local unit and schema checks. Live browser
 checks covered editor saving, version restore, stale-edit refusal, draft import,
@@ -21,7 +22,9 @@ the browser download-event API did not provide a completion receipt.
 These observations do not establish compatibility with other Core versions or
 production readiness. Native phone/touch, assistive technology and live browser
 storage-failure injection remain unverified; unavailable storage is covered by the
-local unit checks only. No production forum has been changed.
+local unit checks only. Historical checks do not establish execution of subsequent
+source changes. The return-action and editor-layout follow-up requires an updated
+installed build before its live behavior can be confirmed.
 
 ## Features
 
@@ -44,14 +47,17 @@ plugin tables. No data-container
 rebuild or unrelated infrastructure change is required.
 
 For Phil's live forums, **Phil runs all build/rebuild commands in his terminal**.
-Do not install this unqualified build on Repeal to substitute for lab verification.
+Keep any additional rollout explicitly approved; the limited production pilot is
+not a substitute for verification in the approved lab.
 
 Once an installed build is qualified:
 
 1. Enable the `collection_navigator_enabled` site setting. New collections are
    unpublished until their Published checkbox is saved.
 2. Open Admin → Plugins → Collection Navigator → Collections.
-3. Give the collection a name and a landing topic. Choose display categories and,
+3. Give the collection a name and a **Collection overview topic ID**. This existing
+   topic opens through Collection overview and Return to this collection; its
+   content is not created or edited by the plugin. Choose display categories and,
    optionally, additional display topic IDs. Contained topics may be from other
    categories; subcategories are not implicitly included.
 4. Add groups and existing topics. Choose a destination group before adding or
@@ -77,17 +83,23 @@ anonymous choices are separate. Storage failure falls back to in-memory choices.
 An active topic temporarily opens its ancestors, but an explicit close remains
 closed for that view. Another topic reveals its own path without overwriting
 saved choices. Filtering also reveals paths temporarily. Reset clears only the
-current reader's current collection preferences. Expand/Collapse all are saved
-actions. The collection heading itself can be closed.
+current reader's current collection preferences. **Expand all** and **Collapse
+groups** are saved actions; both keep the heading and controls available. The
+heading can still be closed separately. **Reset expansion** restores the defaults;
+the current topic and filter may still reveal their paths temporarily.
 
 Topic links carry the collection identity as a query parameter for direct links
 and browser history. Underlying topic IDs, not slugs or labels, identify topics.
 Collection links and selector changes use ordinary page navigation to retain that
 parameter, without overriding Core routing. Use canonical topic URLs: Core's short
 numeric topic redirects were observed dropping the collection parameter.
-Back to forum suppresses collection navigation for the current session until
-Show collection navigation is selected. Admin, profiles and chat retain Core's
-navigation. The ordinary Core sidebar remains available alongside the collection.
+**Go to forum** opens Latest with collection navigation suppressed. **Return to
+[collection name]** is an ordinary link to that collection's configured overview,
+carrying its collection identity, rather than a toggle on the Latest page. The
+return destination belongs only to the current reader's in-memory session and is
+cleared when the reader changes. Destinations are checked again on arrival.
+Admin, profiles and chat retain Core's navigation. The ordinary Core sidebar
+remains available alongside the collection.
 No private Core method is overridden and no Documentation plugin is required.
 
 ## Import, recovery and update

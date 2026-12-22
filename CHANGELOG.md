@@ -2,6 +2,22 @@
 
 ## 0.1.0 — Unreleased
 
+### Category-5 pilot follow-up
+
+- Replace the nonfunctional Show collection navigation toggle with a reader-bound
+  Return to [collection] link that opens its configured overview. Go to forum
+  continues to open Latest, preserving saved navigation choices.
+- Collapse groups leaves the collection heading and controls visible; Reset
+  expansion describes the saved open/closed preferences it resets.
+- Clarify collection-overview and publication labels/help, constrain editor fields
+  by control type, and align publication/category/selection checkboxes inline.
+- Use native button styling for reader actions and separate the footer links.
+
+These source changes await the updated installed build and live confirmation;
+the prior installed-browser results below belong to the earlier candidate.
+
+### Initial implementation
+
 - Initial independent collection editor and permission-aware topic navigation.
 - Multi-category content, stable item identities and manual branch organization.
 - Reader preferences with temporary active/filter reveal and normal-forum escape.

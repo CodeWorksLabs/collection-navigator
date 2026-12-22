@@ -2,6 +2,7 @@ import { tracked } from "@glimmer/tracking";
 import Service, { service } from "@ember/service";
 import { ajax } from "discourse/lib/ajax";
 import {
+  collectionReturnTarget,
   collectionUrl,
   CollectionView,
   pageContext,
@@ -18,6 +19,7 @@ export default class CollectionNavigatorService extends Service {
   @tracked query = "";
   @tracked tick = 0;
   @tracked suppressed = false;
+  @tracked pausedCollection = null;
   selected = null;
 
   generation = 0;
@@ -46,6 +48,7 @@ export default class CollectionNavigatorService extends Service {
       this.selected = null;
       this.collection = this.view = null;
       this.suppressed = false;
+      this.pausedCollection = null;
     }
     const context = pageContext(url, this.router.currentRoute);
     // Remove prior metadata immediately; never display another context's tree
@@ -118,6 +121,10 @@ export default class CollectionNavigatorService extends Service {
   }
 
   leave() {
+    this.pausedCollection = collectionReturnTarget(
+      this.collection,
+      this.currentUser?.id || "anonymous"
+    );
     this.remember();
     this.suppressed = true;
     this.generation++;
@@ -126,9 +133,13 @@ export default class CollectionNavigatorService extends Service {
     this.router.transitionTo("discovery.latest");
   }
 
-  resume() {
-    this.suppressed = false;
-    this.refresh(this.router.currentURL);
+  get returnTarget() {
+    const reader = this.currentUser?.id || "anonymous";
+    return this.suppressed &&
+      this.siteSettings.collection_navigator_enabled &&
+      this.pausedCollection?.reader === reader
+      ? this.pausedCollection
+      : null;
   }
 
   choose(id) {

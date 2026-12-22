@@ -61,12 +61,9 @@ export class CollectionView {
   }
 
   all(open) {
-    const choices = { "@root": open };
-    if (open) {
-      this.closedForView.delete("@root");
-    } else {
-      this.closedForView.add("@root");
-    }
+    // These actions affect groups, not the heading containing their controls.
+    const choices = { "@root": true };
+    this.closedForView.delete("@root");
     const walk = (nodes) =>
       nodes.forEach((n) => {
         if (n.kind === "group") {
@@ -216,4 +213,27 @@ export function collectionUrl(url, collectionId) {
   const parsed = new URL(url, "https://forum.invalid");
   parsed.searchParams.set("collection", collectionId);
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+export function collectionReturnTarget(collection, reader = "anonymous") {
+  if (
+    !collection?.id ||
+    typeof collection.name !== "string" ||
+    typeof collection.landing_url !== "string"
+  ) {
+    return null;
+  }
+  try {
+    const landing = new URL(collection.landing_url, "https://forum.invalid");
+    if (landing.origin !== "https://forum.invalid") {
+      return null;
+    }
+    const url = collectionUrl(collection.landing_url, collection.id);
+    if (!pageContext(url)?.topic_id) {
+      return null;
+    }
+    return { id: collection.id, name: collection.name, url, reader };
+  } catch {
+    return null;
+  }
 }

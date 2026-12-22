@@ -98,11 +98,7 @@ export default class CollectionNavigatorSidebar extends Component {
   @action
   leave() {
     this.collectionNavigator.leave();
-  }
-
-  @action
-  resume() {
-    this.collectionNavigator.resume();
+    this.args.outletArgs?.toggleNavigationMenu?.();
   }
 
   <template>
@@ -144,19 +140,23 @@ export default class CollectionNavigatorSidebar extends Component {
             <div class="cn-actions">
               <button
                 type="button"
+                class="btn btn-default"
                 data-sidebar-keep-open
                 {{on "click" this.expand}}
               >Expand all</button>
               <button
                 type="button"
+                class="btn btn-default"
                 data-sidebar-keep-open
                 {{on "click" this.collapse}}
-              >Collapse all</button>
+              >Collapse groups</button>
               <button
                 type="button"
+                class="btn btn-default"
                 data-sidebar-keep-open
+                title="Restore this collection's default expansion in this browser"
                 {{on "click" this.reset}}
-              >Reset view</button>
+              >Reset expansion</button>
             </div>
           </div>
           {{#if this.collectionNavigator.path.length}}
@@ -201,18 +201,24 @@ export default class CollectionNavigatorSidebar extends Component {
         {{/if}}
         <div data-sidebar-keep-open><button
             type="button"
+            class="btn btn-default"
             data-sidebar-keep-open
             {{on "click" this.leave}}
-          >Back to forum</button></div>
-        <a href="/search" {{on "click" this.link}}>Search the forum</a>
-        <a href={{this.landingUrl}} {{on "click" this.link}}>Collection overview</a>
+          >Go to forum</button></div>
+        <nav class="cn-links" aria-label="Collection links">
+          <a href={{this.landingUrl}} {{on "click" this.link}}>Collection
+            overview</a>
+          <a href="/search" {{on "click" this.link}}>Search the forum</a>
+        </nav>
       </section>
-    {{else if this.collectionNavigator.suppressed}}
-      <div data-sidebar-keep-open><button
-          type="button"
-          data-sidebar-keep-open
-          {{on "click" this.resume}}
-        >Show collection navigation</button></div>
+    {{else if this.collectionNavigator.returnTarget}}
+      <div class="collection-navigator-return" data-sidebar-keep-open>
+        <a
+          class="btn btn-default cn-return-link"
+          href={{this.collectionNavigator.returnTarget.url}}
+          {{on "click" this.link}}
+        >Return to {{this.collectionNavigator.returnTarget.name}}</a>
+      </div>
     {{/if}}
   </template>
 }
