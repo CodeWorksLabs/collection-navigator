@@ -5,6 +5,7 @@ import {
   collectionUrl,
   CollectionView,
   pageContext,
+  restoreCollectionDefaults,
 } from "../../assets/javascripts/discourse/lib/collection-navigation.js";
 
 function collection(mode = "top_level") {
@@ -140,6 +141,58 @@ test("reset only deletes current collection preference; all are explicit saved a
   view.reset();
   assert.equal(saved.getItem("unrelated"), "keep");
   assert.equal(view.rows().length, 2);
+});
+
+test("restore defaults uses the current saved definition, not the old tab snapshot", async () => {
+  const saved = storage();
+  const stale = new CollectionView(collection("top_level"), { storage: saved });
+  stale.all(false);
+  // An administrator has since saved Expanded; the open tab still has Top-level.
+  let loads = 0;
+  const current = await restoreCollectionDefaults(stale, async () => {
+    loads++;
+    return new CollectionView(collection("expanded"), { storage: saved });
+  });
+  assert.equal(loads, 1);
+  assert.equal(current.collection.initial_expansion, "expanded");
+  assert.equal(current.rows().length, 5);
+  assert.deepEqual(current.choices, {});
+  assert.equal(saved.getItem(current.key), undefined);
+  assert.equal(stale.collection.initial_expansion, "top_level");
+});
+
+test("restore defaults never clears a different reader or collection or a failed refresh", async () => {
+  const saved = storage();
+  const original = new CollectionView(collection(), {
+    storage: saved,
+    reader: 1,
+  });
+  original.all(false);
+  const otherReader = new CollectionView(collection(), {
+    storage: saved,
+    reader: 2,
+  });
+  otherReader.all(true);
+  const otherCollection = new CollectionView(
+    { ...collection(), id: "b" },
+    { storage: saved, reader: 1 }
+  );
+  otherCollection.all(true);
+  const before = [...saved.values.entries()];
+  for (const result of [null, otherReader, otherCollection]) {
+    assert.equal(
+      await restoreCollectionDefaults(original, async () => result),
+      null
+    );
+    assert.deepEqual([...saved.values.entries()], before);
+  }
+  await assert.rejects(
+    restoreCollectionDefaults(original, async () => {
+      throw new Error("Network unavailable");
+    }),
+    /Network unavailable/
+  );
+  assert.deepEqual([...saved.values.entries()], before);
 });
 test("preview and unavailable storage do not promise persistence", () => {
   const saved = storage();

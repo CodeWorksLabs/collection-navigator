@@ -4,6 +4,8 @@
 
 ### Category-5 pilot follow-up
 
+- Restore default view now reloads the current saved collection before resetting
+  reader choices, rather than applying a possibly outdated tab snapshot.
 - Show an explicit Open button when the collection is closed and use the simpler
   Collapse label for closing its branches.
 - Replace the nonfunctional Show collection navigation toggle with a reader-bound

@@ -6,6 +6,7 @@ import {
   collectionUrl,
   CollectionView,
   pageContext,
+  restoreCollectionDefaults,
 } from "../lib/collection-navigation";
 
 export default class CollectionNavigatorService extends Service {
@@ -118,6 +119,23 @@ export default class CollectionNavigatorService extends Service {
     this.view?.[action](...args);
     this.remember();
     this.tick++;
+  }
+
+  async restoreDefaults() {
+    const previousView = this.view;
+    if (!previousView) {
+      return;
+    }
+    const generation = this.generation + 1;
+    const restored = await restoreCollectionDefaults(previousView, async () => {
+      // Defaults may have been edited in another tab since this tree was loaded.
+      await this.refresh(this.router.currentURL);
+      return generation === this.generation ? this.view : null;
+    });
+    if (restored) {
+      this.remember();
+      this.tick++;
+    }
   }
 
   leave() {

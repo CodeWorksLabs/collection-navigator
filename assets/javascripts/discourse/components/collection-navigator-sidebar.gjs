@@ -79,8 +79,8 @@ export default class CollectionNavigatorSidebar extends Component {
   }
 
   @action
-  reset() {
-    this.collectionNavigator.change("reset");
+  async reset() {
+    await this.collectionNavigator.restoreDefaults();
   }
 
   get rootOpen() {

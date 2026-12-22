@@ -180,6 +180,16 @@ export class CollectionView {
   }
 }
 
+export async function restoreCollectionDefaults(previousView, reload) {
+  const currentView = await reload();
+  // Navigation, a reader change, or lost access must not reset another context.
+  if (!currentView || currentView.key !== previousView.key) {
+    return null;
+  }
+  currentView.reset();
+  return currentView;
+}
+
 export function pageContext(url, route) {
   const parsed = new URL(url, "https://forum.invalid");
   const path = parsed.pathname;
