@@ -636,7 +636,7 @@ export default class CollectionNavigatorEditor extends Component {
               selected={{eq this.draft.initial_expansion "collapsed"}}
             >Collapsed</option></select></label>
         <p class="cn-field-help">Used when the reader has no saved choices.
-          Reset expansion restores this default.</p>
+          Restore default view clears saved choices and uses this default.</p>
         <fieldset><legend>Display categories (not a restriction on collection
             contents)</legend><div class="cn-category-options">{{#each
               this.categories

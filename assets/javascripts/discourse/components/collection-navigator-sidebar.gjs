@@ -166,7 +166,7 @@ export default class CollectionNavigatorSidebar extends Component {
                 data-sidebar-keep-open
                 title="Restore this collection's default expansion in this browser"
                 {{on "click" this.reset}}
-              >Reset expansion</button>
+              >Restore default view</button>
             </div>
           </div>
           {{#if this.collectionNavigator.path.length}}

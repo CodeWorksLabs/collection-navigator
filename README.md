@@ -85,7 +85,7 @@ closed for that view. Another topic reveals its own path without overwriting
 saved choices. Filtering also reveals paths temporarily. Reset clears only the
 current reader's current collection preferences. **Expand all** and **Collapse
 groups** are saved actions; both keep the heading and controls available. The
-heading can still be closed separately. **Reset expansion** restores the defaults;
+heading can still be closed separately. **Restore default view** restores the defaults;
 the current topic and filter may still reveal their paths temporarily.
 
 Topic links carry the collection identity as a query parameter for direct links

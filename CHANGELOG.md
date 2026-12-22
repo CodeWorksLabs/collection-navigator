@@ -9,8 +9,8 @@
 - Replace the nonfunctional Show collection navigation toggle with a reader-bound
   Return to [collection] link that opens its configured overview. Go to forum
   continues to open Latest, preserving saved navigation choices.
-- Collapse leaves the collection heading and controls visible; Reset
-  expansion describes the saved open/closed preferences it resets.
+- Collapse leaves the collection heading and controls visible; Restore default
+  view clears saved open/closed preferences and restores the configured defaults.
 - Clarify collection-overview and publication labels/help, constrain editor fields
   by control type, and align publication/category/selection checkboxes inline.
 - Use native button styling for reader actions and separate the footer links.
