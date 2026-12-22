@@ -67,6 +67,9 @@ Once an installed build is qualified:
    saving the collection. Choose a destination group before adding or
    moving entries. Use checkboxes for bulk moves; Up/Down orders siblings. Moving
    a selected group also moves its descendants, without changing their IDs.
+   The confirmation beside the move controls names the moved entries and their
+   destination. It is a draft-only change, **not saved yet**; choose **Save
+   collection** to keep it. The topics themselves are never moved.
 5. Leave a topic's navigation label blank to follow its current topic title. A
    custom label stays independent. Groups may have optional Overview topic links.
 6. Choose initial expansion. Top-level only keeps the heading available and

@@ -2,7 +2,7 @@ import { apiInitializer } from "discourse/lib/api";
 import CollectionNavigatorSidebar from "../components/collection-navigator-sidebar";
 
 export default apiInitializer((api) => {
-  api.setAdminPluginIcon?.("collection-navigator", "sitemap");
+  api.setAdminPluginIcon?.("collection-navigator", "compass");
   const navigator = api.container.lookup("service:collection-navigator");
   api.renderInOutlet("before-sidebar-sections", CollectionNavigatorSidebar);
   api.onPageChange((url) => navigator.refresh(url));

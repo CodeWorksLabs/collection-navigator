@@ -15,6 +15,7 @@ import {
   freshDocument,
   itemEditChanged,
   moveBranch,
+  moveWithFeedback,
   ordered,
   outline,
   previewCollection,
@@ -48,6 +49,7 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked busy = false;
   @tracked error = "";
   @tracked message = "";
+  @tracked moveMessage = "";
   @tracked versions = [];
   @tracked preview = null;
   @tracked previewTick = 0;
@@ -189,6 +191,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.draft = next;
     this.preview = null;
     this.message = "";
+    this.moveMessage = "";
     this.error = "";
   }
 
@@ -378,8 +381,16 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   moveSelected() {
+    this.moveMessage = "";
     try {
-      this.setDraft(moveBranch(this.draft, this.selected, this.parent || null));
+      const result = moveWithFeedback(
+        this.draft,
+        this.selected,
+        this.parent || null,
+        this.references
+      );
+      this.setDraft(result.document);
+      this.moveMessage = result.message;
     } catch (e) {
       this.error = e.message;
     }
@@ -469,6 +480,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.preview = null;
     this.versions = [];
     this.error = "";
+    this.moveMessage = "";
   }
 
   @action
@@ -771,6 +783,7 @@ export default class CollectionNavigatorEditor extends Component {
             type="button"
             {{on "click" this.removeSelected}}
           >Remove selected navigation entries</button></div>
+        <p role="status" aria-live="polite">{{this.moveMessage}}</p>
         <label>Find in this collection (title or topic ID)<input
             type="search"
             value={{this.find}}

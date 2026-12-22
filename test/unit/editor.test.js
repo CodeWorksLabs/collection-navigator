@@ -9,6 +9,7 @@ import {
   freshDocument,
   itemEditChanged,
   moveBranch,
+  moveWithFeedback,
   outline,
   removeBranches,
 } from "../../assets/javascripts/discourse/lib/collection-editor.js";
@@ -38,6 +39,59 @@ test("self/descendant moves fail without modifying draft", () => {
   const before = JSON.stringify(d);
   assert.throws(() => moveBranch(d, [id(1)], id(1)), /itself/);
   assert.equal(JSON.stringify(d), before);
+});
+test("move feedback identifies selected branch roots, destination and unsaved state", () => {
+  const document = sample();
+  const before = JSON.stringify(document);
+  const result = moveWithFeedback(document, [id(1), id(3)], id(2));
+  assert.match(result.message, /Moved “A” → B/);
+  assert.match(result.message, /including any nested items/);
+  assert.match(result.message, /Not saved yet/);
+  assert.match(result.message, /Save collection/);
+  assert.match(result.message, /topics themselves have not moved/);
+  assert.doesNotMatch(result.message, /“A \/ Topic 40”/);
+  assert.equal(
+    result.document.nodes.find((n) => n.id === id(1)).parent_id,
+    id(2)
+  );
+  assert.equal(JSON.stringify(document), before);
+});
+
+test("move feedback resolves topic titles, multiple items and nested destinations", () => {
+  let document = sample();
+  document = addNode(
+    document,
+    { kind: "group", label: "Child", parent: id(2) },
+    () => id(4)
+  );
+  const result = moveWithFeedback(document, [id(3), id(1)], id(4), {
+    40: { title: "Section 40" },
+  });
+  assert.match(result.message, /Moved “A” → B \/ Child/);
+  const topics = moveWithFeedback(document, [id(3), id(4)], null, {
+    40: { title: "Section 40" },
+  });
+  assert.match(
+    topics.message,
+    /“A \/ Section 40”, “B \/ Child” → Collection root/
+  );
+});
+
+test("move feedback does not claim success for empty, unchanged or invalid moves", () => {
+  const document = sample();
+  assert.equal(moveWithFeedback(document, [], null).document, document);
+  assert.match(
+    moveWithFeedback(document, [id(99)], null).message,
+    /Nothing changed/
+  );
+  const unchanged = moveWithFeedback(document, [id(3)], id(1));
+  assert.equal(unchanged.document, document);
+  assert.match(unchanged.message, /Nothing moved/);
+  assert.throws(() => moveWithFeedback(document, [id(1)], id(1)), /itself/);
+  assert.throws(
+    () => moveWithFeedback(document, [id(1)], id(99)),
+    /Choose a group/
+  );
 });
 test("reorder and remove normalize sibling order and never alter topics", () => {
   const d = sample();

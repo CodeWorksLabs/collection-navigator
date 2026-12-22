@@ -72,11 +72,10 @@ export function outline(document, references = {}) {
   return result;
 }
 
-export function moveBranch(document, ids, parent, before = null) {
-  const nodes = document.nodes.map((n) => ({ ...n }));
+function branchRoots(nodes, ids) {
   const selected = new Set(ids);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const roots = nodes.filter((n) => {
+  return nodes.filter((n) => {
     if (!selected.has(n.id)) {
       return false;
     }
@@ -87,6 +86,11 @@ export function moveBranch(document, ids, parent, before = null) {
     }
     return true;
   });
+}
+
+export function moveBranch(document, ids, parent, before = null) {
+  const nodes = document.nodes.map((n) => ({ ...n }));
+  const roots = branchRoots(nodes, ids);
   if (parent && !nodes.some((n) => n.id === parent && n.kind === "group")) {
     throw new Error("Choose a group or collection root.");
   }
@@ -125,6 +129,35 @@ export function moveBranch(document, ids, parent, before = null) {
     }
   }
   return { ...document, nodes };
+}
+
+export function moveWithFeedback(document, ids, parent, references = {}) {
+  const roots = new Set(branchRoots(document.nodes, ids).map((n) => n.id));
+  if (!roots.size) {
+    return {
+      document,
+      message: "Select navigation items to move. Nothing changed.",
+    };
+  }
+  const rows = outline(document, references);
+  const destination = parent
+    ? rows.find((n) => n.id === parent)?.pathLabel
+    : "Collection root";
+  const next = moveBranch(document, ids, parent);
+  if (JSON.stringify(next) === JSON.stringify(document)) {
+    return {
+      document,
+      message: `Nothing moved: the selected navigation items are already at the end of ${destination}.`,
+    };
+  }
+  const labels = rows
+    .filter((n) => roots.has(n.id))
+    .map((n) => `“${n.pathLabel}”`)
+    .join(", ");
+  return {
+    document: next,
+    message: `Moved ${labels} → ${destination}, including any nested items. Not saved yet — choose Save collection to keep this navigation change. The topics themselves have not moved.`,
+  };
 }
 
 export function addNode(
