@@ -4,6 +4,9 @@
 
 ### Category-5 pilot follow-up
 
+- Add Undo move beside the destination-move confirmation. Restore only that
+  move's placement, keeping other unsaved draft edits. State clearly that only
+  the navigation order changes.
 - Add Apply to draft and Cancel controls to item editing and group/topic addition.
   Pending item changes no longer modify the collection draft until applied.
 - Use an outlined compass icon for the Collection Navigator admin sidebar entry.

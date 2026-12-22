@@ -154,10 +154,96 @@ export function moveWithFeedback(document, ids, parent, references = {}) {
     .filter((n) => roots.has(n.id))
     .map((n) => `“${n.pathLabel}”`)
     .join(", ");
+  const children = childIndex(document.nodes);
+  const moved = rows.filter((n) => roots.has(n.id));
   return {
     document: next,
-    message: `Moved ${labels} → ${destination}, including any nested items. Not saved yet — choose Save collection to keep this navigation change. The topics themselves have not moved.`,
+    message: `Moved ${labels} → ${destination}, including any nested items. Not saved yet — choose Save collection to keep this navigation change. Only the navigation order changes.`,
+    undo: {
+      ids: moved.map((n) => n.id),
+      destination: parent,
+      sources: [...new Set(moved.map((n) => n.parent_id))].map((parentId) => ({
+        parent_id: parentId,
+        order: (children.get(parentId) || []).map((n) => n.id),
+      })),
+    },
   };
+}
+
+export function undoMove(document, undo) {
+  if (!undo?.ids.length) {
+    throw new Error("There is no move to undo.");
+  }
+  const nodes = document.nodes.map((n) => ({ ...n }));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const roots = new Set(undo.ids);
+  if (
+    undo.ids.some(
+      (id) => !byId.has(id) || byId.get(id).parent_id !== undo.destination
+    )
+  ) {
+    throw new Error(
+      "The moved entries were removed or moved again. No draft changes were discarded."
+    );
+  }
+  for (const source of undo.sources) {
+    if (source.parent_id && byId.get(source.parent_id)?.kind !== "group") {
+      throw new Error(
+        "The original section was removed. No draft changes were discarded."
+      );
+    }
+    for (
+      let parent = source.parent_id;
+      parent;
+      parent = byId.get(parent)?.parent_id
+    ) {
+      if (roots.has(parent)) {
+        throw new Error(
+          "The original section is now inside a moved branch. No draft changes were discarded."
+        );
+      }
+    }
+  }
+  const children = childIndex(nodes);
+  children.set(
+    undo.destination,
+    (children.get(undo.destination) || []).filter((n) => !roots.has(n.id))
+  );
+  for (const source of undo.sources) {
+    const siblings = children.get(source.parent_id) || [];
+    const available = new Set(siblings.map((n) => n.id));
+    const before = new Map();
+    let pending = [];
+    let lastAnchor = null;
+    for (const id of source.order) {
+      if (roots.has(id)) {
+        const node = byId.get(id);
+        node.parent_id = source.parent_id;
+        pending.push(node);
+      } else if (available.has(id)) {
+        before.set(id, pending);
+        pending = [];
+        lastAnchor = id;
+      }
+    }
+    const restored = lastAnchor ? [] : [...pending];
+    for (const node of siblings) {
+      restored.push(...(before.get(node.id) || []), node);
+      if (node.id === lastAnchor) {
+        restored.push(...pending);
+      }
+    }
+    children.set(source.parent_id, restored);
+  }
+  for (const parent of new Set([
+    undo.destination,
+    ...undo.sources.map((s) => s.parent_id),
+  ])) {
+    (children.get(parent) || []).forEach((n, position) => {
+      n.position = position;
+    });
+  }
+  return { ...document, nodes };
 }
 
 export function addNode(

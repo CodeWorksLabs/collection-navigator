@@ -69,7 +69,12 @@ Once an installed build is qualified:
    a selected group also moves its descendants, without changing their IDs.
    The confirmation beside the move controls names the moved entries and their
    destination. It is a draft-only change, **not saved yet**; choose **Save
-   collection** to keep it. The topics themselves are never moved.
+   collection** to keep it. **Undo move**, beside the confirmation, restores the
+   last destination move while retaining other unsaved edits, including later
+   label, settings and item changes. Undo is draft-only and clears after saving,
+   loading another collection or importing a replacement draft.
+   If a moved entry or its original section has since been removed, Undo reports
+   the conflict without discarding any draft work.
 5. Leave a topic's navigation label blank to follow its current topic title. A
    custom label stays independent. Groups may have optional Overview topic links.
 6. Choose initial expansion. Top-level only keeps the heading available and

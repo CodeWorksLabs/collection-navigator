@@ -20,6 +20,7 @@ import {
   outline,
   previewCollection,
   removeBranches,
+  undoMove,
 } from "../lib/collection-editor";
 import { CollectionView } from "../lib/collection-navigation";
 import {
@@ -50,6 +51,8 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked error = "";
   @tracked message = "";
   @tracked moveMessage = "";
+  @tracked moveUndo = null;
+  @tracked moveError = "";
   @tracked versions = [];
   @tracked preview = null;
   @tracked previewTick = 0;
@@ -191,7 +194,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.draft = next;
     this.preview = null;
     this.message = "";
-    this.moveMessage = "";
+    this.moveError = "";
     this.error = "";
   }
 
@@ -381,7 +384,7 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   moveSelected() {
-    this.moveMessage = "";
+    this.moveError = "";
     try {
       const result = moveWithFeedback(
         this.draft,
@@ -389,10 +392,29 @@ export default class CollectionNavigatorEditor extends Component {
         this.parent || null,
         this.references
       );
+      if (!result.undo) {
+        this.message = result.message;
+        if (!this.moveUndo) {
+          this.moveMessage = result.message;
+        }
+        return;
+      }
       this.setDraft(result.document);
       this.moveMessage = result.message;
+      this.moveUndo = result.undo;
     } catch (e) {
-      this.error = e.message;
+      this.moveError = e.message;
+    }
+  }
+
+  @action
+  undoLastMove() {
+    try {
+      this.setDraft(undoMove(this.draft, this.moveUndo));
+      this.moveUndo = null;
+      this.moveMessage = "Move undone. Other unsaved changes were kept.";
+    } catch (e) {
+      this.moveError = e.message;
     }
   }
 
@@ -450,6 +472,8 @@ export default class CollectionNavigatorEditor extends Component {
       this.record = null;
       this.references = {};
       this.setDraft(freshDocument());
+      this.moveUndo = null;
+      this.moveMessage = "";
       this.selected = [];
       this.itemEdit = null;
       this.itemError = "";
@@ -481,6 +505,8 @@ export default class CollectionNavigatorEditor extends Component {
     this.versions = [];
     this.error = "";
     this.moveMessage = "";
+    this.moveUndo = null;
+    this.moveError = "";
   }
 
   @action
@@ -576,6 +602,8 @@ export default class CollectionNavigatorEditor extends Component {
         })
       ) {
         this.setDraft(document);
+        this.moveUndo = null;
+        this.moveMessage = "";
         this.selected = [];
         this.itemEdit = null;
         this.itemError = "";
@@ -784,6 +812,16 @@ export default class CollectionNavigatorEditor extends Component {
             {{on "click" this.removeSelected}}
           >Remove selected navigation entries</button></div>
         <p role="status" aria-live="polite">{{this.moveMessage}}</p>
+        {{#if this.moveUndo}}<button
+            type="button"
+            class="btn btn-default"
+            disabled={{this.busy}}
+            {{on "click" this.undoLastMove}}
+          >Undo move</button>{{/if}}
+        {{#if this.moveError}}<p
+            role="alert"
+            class="cn-error"
+          >{{this.moveError}}</p>{{/if}}
         <label>Find in this collection (title or topic ID)<input
             type="search"
             value={{this.find}}

@@ -12,6 +12,7 @@ import {
   moveWithFeedback,
   outline,
   removeBranches,
+  undoMove,
 } from "../../assets/javascripts/discourse/lib/collection-editor.js";
 import {
   importDocument,
@@ -48,7 +49,8 @@ test("move feedback identifies selected branch roots, destination and unsaved st
   assert.match(result.message, /including any nested items/);
   assert.match(result.message, /Not saved yet/);
   assert.match(result.message, /Save collection/);
-  assert.match(result.message, /topics themselves have not moved/);
+  assert.match(result.message, /Only the navigation order changes/);
+  assert.doesNotMatch(result.message, /topics themselves have not moved/);
   assert.doesNotMatch(result.message, /“A \/ Topic 40”/);
   assert.equal(
     result.document.nodes.find((n) => n.id === id(1)).parent_id,
@@ -107,6 +109,165 @@ test("reorder and remove normalize sibling order and never alter topics", () => 
   assert.equal(removed.nodes.length, 1);
   assert.equal(removed.nodes[0].position, 0);
   assert.equal(d.nodes.length, 3);
+});
+
+test("Undo move restores only placement and preserves edits made before and after it", () => {
+  const document = sample();
+  document.name = "Earlier unsaved name";
+  document.nodes[1].label = "Earlier unsaved label";
+  const result = moveWithFeedback(document, [id(1), id(3)], id(2));
+  const movedBefore = JSON.stringify(result.document);
+  assert.deepEqual(undoMove(result.document, result.undo), document);
+  assert.equal(JSON.stringify(result.document), movedBefore);
+  let current = {
+    ...result.document,
+    name: "Later unsaved name",
+    landing_topic_id: 99,
+  };
+  const edit = beginItemEdit(current, id(1));
+  edit.node.label = "Later label";
+  current = applyItemEdit(current, edit);
+  current = addNode(current, { kind: "group", label: "Added later" }, () =>
+    id(4)
+  );
+  current = addNode(
+    current,
+    { kind: "topic", topicId: 41, parent: id(1) },
+    () => id(5)
+  );
+  const pending = beginItemEdit(current, id(2));
+  pending.node.label = "Still in edit panel";
+  const before = JSON.stringify(current);
+  const restored = undoMove(current, result.undo);
+  assert.equal(JSON.stringify(current), before);
+  assert.equal(restored.name, "Later unsaved name");
+  assert.equal(restored.landing_topic_id, 99);
+  assert.equal(restored.nodes.find((n) => n.id === id(1)).label, "Later label");
+  assert.equal(
+    restored.nodes.find((n) => n.id === id(2)).label,
+    "Earlier unsaved label"
+  );
+  assert.equal(restored.nodes.find((n) => n.id === id(5)).parent_id, id(1));
+  assert.equal(restored.nodes.find((n) => n.id === id(4)).label, "Added later");
+  assert.equal(pending.node.label, "Still in edit panel");
+  assert.equal(validateDocument(restored), restored);
+});
+
+test("Undo move restores multiple branches from different sections and keeps descendants", () => {
+  let document = sample();
+  document = addNode(document, { kind: "group", label: "C" }, () => id(4));
+  document = addNode(
+    document,
+    { kind: "group", label: "Nested", parent: id(1) },
+    () => id(5)
+  );
+  document = addNode(
+    document,
+    { kind: "topic", topicId: 42, parent: id(4) },
+    () => id(6)
+  );
+  document = addNode(
+    document,
+    { kind: "topic", topicId: 43, parent: id(5) },
+    () => id(7)
+  );
+  const result = moveWithFeedback(document, [id(7), id(6), id(5)], id(2));
+  assert.deepEqual(result.undo.ids, [id(5), id(6)]);
+  assert.deepEqual(undoMove(result.document, result.undo), document);
+});
+
+test("Undo move restores exact sibling order for moves within the same section", () => {
+  let document = sample();
+  document = addNode(document, { kind: "group", label: "C" }, () => id(4));
+  document = addNode(document, { kind: "group", label: "D" }, () => id(5));
+  for (const ids of [[id(1), id(4)], [id(1)], [id(2), id(4)]]) {
+    const result = moveWithFeedback(document, ids, null);
+    assert.ok(result.undo);
+    assert.deepEqual(undoMove(result.document, result.undo), document);
+  }
+});
+
+test("Undo move preserves later removal, additions and unrelated sibling reordering", () => {
+  let document = sample();
+  document = addNode(document, { kind: "group", label: "C" }, () => id(4));
+  document = addNode(document, { kind: "group", label: "D" }, () => id(5));
+  document = addNode(document, { kind: "group", label: "E" }, () => id(6));
+  const result = moveWithFeedback(document, [id(2), id(5)], id(1));
+  let current = removeBranches(result.document, [id(4)]);
+  current = addNode(current, { kind: "group", label: "New" }, () => id(7));
+  current = moveBranch(current, [id(6)], null, id(1));
+  const restored = undoMove(current, result.undo);
+  assert.equal(
+    restored.nodes.some((n) => n.id === id(4)),
+    false
+  );
+  assert.deepEqual(
+    outline(restored)
+      .filter((n) => n.depth === 0 && ![id(2), id(5)].includes(n.id))
+      .map((n) => n.id),
+    [id(6), id(1), id(7)]
+  );
+  assert.equal(restored.nodes.find((n) => n.id === id(2)).parent_id, null);
+  assert.equal(restored.nodes.find((n) => n.id === id(5)).parent_id, null);
+  assert.equal(validateDocument(restored), restored);
+});
+
+test("Undo move restores an emptied source without removing newly added entries", () => {
+  const document = sample();
+  const result = moveWithFeedback(document, [id(3)], id(2));
+  const current = addNode(
+    result.document,
+    { kind: "topic", topicId: 41, parent: id(1) },
+    () => id(4)
+  );
+  const restored = undoMove(current, result.undo);
+  assert.deepEqual(
+    outline(restored)
+      .filter((n) => n.parent_id === id(1))
+      .map((n) => n.id),
+    [id(3), id(4)]
+  );
+  assert.equal(validateDocument(restored), restored);
+});
+
+test("Undo move refuses missing or conflicting placements without discarding changes", () => {
+  const result = moveWithFeedback(sample(), [id(3)], id(2));
+  const invalid = [
+    removeBranches(result.document, [id(3)]),
+    removeBranches(result.document, [id(1)]),
+    moveBranch(result.document, [id(3)], null),
+  ];
+  for (const current of invalid) {
+    const before = JSON.stringify(current);
+    assert.throws(
+      () => undoMove(current, result.undo),
+      /No draft changes were discarded/
+    );
+    assert.equal(JSON.stringify(current), before);
+  }
+  const groupMove = moveWithFeedback(sample(), [id(3)], id(2));
+  let nested = addNode(
+    groupMove.document,
+    { kind: "group", label: "Inner", parent: id(2) },
+    () => id(4)
+  );
+  const moved = moveWithFeedback(nested, [id(4)], id(1));
+  nested = moveBranch(moved.document, [id(2)], id(4));
+  assert.throws(() => undoMove(nested, moved.undo), /inside a moved branch/);
+  assert.throws(() => undoMove(sample(), null), /no move to undo/);
+});
+
+test("Undo is for the last destination move and does not undo an earlier move", () => {
+  let document = sample();
+  document = addNode(document, { kind: "group", label: "C" }, () => id(4));
+  const first = moveWithFeedback(document, [id(3)], id(2));
+  const second = moveWithFeedback(first.document, [id(4)], id(1));
+  assert.deepEqual(undoMove(second.document, second.undo), first.document);
+  assert.equal(moveWithFeedback(second.document, [], null).undo, undefined);
+  assert.equal(
+    moveWithFeedback(second.document, [id(4)], id(1)).undo,
+    undefined
+  );
 });
 test("duplicate topic placement reports a locate/move path", () => {
   assert.throws(
