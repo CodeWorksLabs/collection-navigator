@@ -6,9 +6,10 @@
 
 - Add Apply to draft and Cancel controls to item editing and group/topic addition.
   Pending item changes no longer modify the collection draft until applied.
-- Use a compass icon for the Collection Navigator admin sidebar entry.
+- Use an outlined compass icon for the Collection Navigator admin sidebar entry.
 - Show moved navigation items and their destination beside the move controls,
   explicitly marking the change as not saved yet and leaving topics unchanged.
+  Top-level destinations use the collection's actual name.
 - Restore default view now reloads the current saved collection before resetting
   reader choices, rather than applying a possibly outdated tab snapshot.
 - Show an explicit Open button when the collection is closed and use the simpler

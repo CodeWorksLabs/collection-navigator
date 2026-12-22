@@ -142,7 +142,7 @@ export function moveWithFeedback(document, ids, parent, references = {}) {
   const rows = outline(document, references);
   const destination = parent
     ? rows.find((n) => n.id === parent)?.pathLabel
-    : "Collection root";
+    : `${document.name} (top level)`;
   const next = moveBranch(document, ids, parent);
   if (JSON.stringify(next) === JSON.stringify(document)) {
     return {

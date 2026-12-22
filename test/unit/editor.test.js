@@ -59,6 +59,7 @@ test("move feedback identifies selected branch roots, destination and unsaved st
 
 test("move feedback resolves topic titles, multiple items and nested destinations", () => {
   let document = sample();
+  document.name = "Enrolled bill";
   document = addNode(
     document,
     { kind: "group", label: "Child", parent: id(2) },
@@ -73,12 +74,13 @@ test("move feedback resolves topic titles, multiple items and nested destination
   });
   assert.match(
     topics.message,
-    /“A \/ Section 40”, “B \/ Child” → Collection root/
+    /“A \/ Section 40”, “B \/ Child” → Enrolled bill \(top level\)/
   );
 });
 
 test("move feedback does not claim success for empty, unchanged or invalid moves", () => {
   const document = sample();
+  document.name = "Current collection name";
   assert.equal(moveWithFeedback(document, [], null).document, document);
   assert.match(
     moveWithFeedback(document, [id(99)], null).message,
@@ -87,6 +89,10 @@ test("move feedback does not claim success for empty, unchanged or invalid moves
   const unchanged = moveWithFeedback(document, [id(3)], id(1));
   assert.equal(unchanged.document, document);
   assert.match(unchanged.message, /Nothing moved/);
+  assert.match(
+    moveWithFeedback(document, [id(2)], null).message,
+    /already at the end of Current collection name \(top level\)/
+  );
   assert.throws(() => moveWithFeedback(document, [id(1)], id(1)), /itself/);
   assert.throws(
     () => moveWithFeedback(document, [id(1)], id(99)),
