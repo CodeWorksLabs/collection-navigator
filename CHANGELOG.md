@@ -4,10 +4,12 @@
 
 ### Category-5 pilot follow-up
 
+- Show an explicit Open button when the collection is closed and use the simpler
+  Collapse label for closing its branches.
 - Replace the nonfunctional Show collection navigation toggle with a reader-bound
   Return to [collection] link that opens its configured overview. Go to forum
   continues to open Latest, preserving saved navigation choices.
-- Collapse groups leaves the collection heading and controls visible; Reset
+- Collapse leaves the collection heading and controls visible; Reset
   expansion describes the saved open/closed preferences it resets.
 - Clarify collection-overview and publication labels/help, constrain editor fields
   by control type, and align publication/category/selection checkboxes inline.

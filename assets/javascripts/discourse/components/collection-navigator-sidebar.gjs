@@ -112,6 +112,16 @@ export default class CollectionNavigatorSidebar extends Component {
             {{on "click" this.toggleRoot}}
           >{{if this.rootOpen "▾" "▸"}}
             {{this.collectionNavigator.collection.name}}</button></div>
+        {{#unless this.rootOpen}}
+          <div class="cn-actions" data-sidebar-keep-open>
+            <button
+              type="button"
+              class="btn btn-default"
+              data-sidebar-keep-open
+              {{on "click" this.toggleRoot}}
+            >Open</button>
+          </div>
+        {{/unless}}
         {{#if this.rootOpen}}
           <div data-sidebar-keep-open>
             <label>Collection
@@ -149,7 +159,7 @@ export default class CollectionNavigatorSidebar extends Component {
                 class="btn btn-default"
                 data-sidebar-keep-open
                 {{on "click" this.collapse}}
-              >Collapse groups</button>
+              >Collapse</button>
               <button
                 type="button"
                 class="btn btn-default"
