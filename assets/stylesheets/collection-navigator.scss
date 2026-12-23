@@ -173,6 +173,31 @@
     font-size: var(--font-down-1);
   }
 
+  .cn-topic-picker {
+    background: var(--secondary);
+  }
+
+  .cn-picker-results {
+    list-style: none;
+    padding: 0;
+    margin-block: 0.75rem;
+    max-height: 24rem;
+    overflow: auto;
+  }
+
+  .cn-picker-results li {
+    padding: 0.5rem;
+    border-bottom: 1px solid var(--primary-low);
+    overflow-wrap: anywhere;
+  }
+
+  .cn-topic-meta {
+    display: block;
+    font-size: var(--font-down-1);
+    color: var(--primary-high);
+    margin-block-start: 0.25rem;
+  }
+
   .cn-editor-outline {
     list-style: none;
     padding: 0;

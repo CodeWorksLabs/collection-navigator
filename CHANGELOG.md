@@ -4,6 +4,11 @@
 
 ### Category-5 pilot follow-up
 
+- Add an administrator category-based topic picker with title filtering, 50-topic
+  pages, category/ID labels, cross-page selection review and batch addition to
+  a chosen destination. Skip existing entries, keep changes draft-only, preserve
+  an available Undo move, and clear picker state on whole-draft Cancel/load/save.
+  Keep individual-topic lookup available as an advanced path.
 - Add a whole-draft Cancel button beside Save collection, including new collection
   cancellation. Give Undo and Cancel a visible resting background and border,
   and show the page heading only once.
@@ -29,8 +34,10 @@
   by control type, and align publication/category/selection checkboxes inline.
 - Use native button styling for reader actions and separate the footer links.
 
-These source changes await the updated installed build and live confirmation;
-the prior installed-browser results below belong to the earlier candidate.
+The pilot build received focused live checks of reader controls, move feedback,
+Undo preserving other draft edits, whole-draft Cancel for existing/new collections,
+button visibility and the single page heading. These do not constitute a new
+native-suite run or wider compatibility qualification for the final candidate.
 
 ### Initial implementation
 

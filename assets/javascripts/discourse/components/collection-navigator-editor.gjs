@@ -8,6 +8,7 @@ import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import { eq } from "discourse/truth-helpers";
 import {
+  addTopicBatch,
   applyItemEdit,
   beginItemAdd,
   beginItemEdit,
@@ -55,7 +56,22 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked versions = [];
   @tracked preview = null;
   @tracked previewTick = 0;
+  @tracked pickerCategoryIds = [];
+  @tracked pickerQuery = "";
+  @tracked pickerTopics = [];
+  @tracked pickerSelected = [];
+  @tracked pickerTotal = 0;
+  @tracked pickerPage = 1;
+  @tracked pickerPerPage = 50;
+  @tracked pickerHasMore = false;
+  @tracked pickerBusy = false;
+  @tracked pickerMessage = "";
+  @tracked pickerError = "";
+  @tracked showPickerCategories = false;
+  @tracked showPickedTopics = false;
+  @tracked showSingleLookup = false;
   lookupGeneration = 0;
+  pickerGeneration = 0;
   allowExit = false;
 
   constructor() {
@@ -67,6 +83,7 @@ export default class CollectionNavigatorEditor extends Component {
   willDestroy() {
     super.willDestroy(...arguments);
     this.lookupGeneration++;
+    this.pickerGeneration++;
     window.removeEventListener("beforeunload", this.beforeUnload);
     this.router.off("routeWillChange", this.routeWillChange);
   }
@@ -170,6 +187,234 @@ export default class CollectionNavigatorEditor extends Component {
       ...c,
       checked: this.draft.category_ids.includes(c.id),
     }));
+  }
+
+  get pickerCategories() {
+    return this.args.catalog.categories.map((category) => ({
+      ...category,
+      checked: this.pickerCategoryIds.includes(category.id),
+    }));
+  }
+
+  get pickerRows() {
+    const existing = new Set(
+      this.draft.nodes.filter((n) => n.kind === "topic").map((n) => n.topic_id)
+    );
+    const selected = new Set(this.pickerSelected.map((topic) => topic.id));
+    return this.pickerTopics.map((topic) => ({
+      ...topic,
+      checked: selected.has(topic.id),
+      inCollection: existing.has(topic.id),
+      selectLabel: `Select ${topic.title} (#${topic.id})`,
+    }));
+  }
+
+  get pickerPreviousPage() {
+    return this.pickerPage - 1;
+  }
+
+  get pickerNextPage() {
+    return this.pickerPage + 1;
+  }
+
+  get pickerPreviousDisabled() {
+    return this.pickerBusy || this.pickerPage <= 1;
+  }
+
+  get pickerNextDisabled() {
+    return this.pickerBusy || !this.pickerHasMore;
+  }
+
+  get batchDisabled() {
+    return (
+      this.busy ||
+      this.pickerBusy ||
+      this.itemDirty ||
+      !this.pickerSelected.length
+    );
+  }
+
+  get pickerPageSummary() {
+    if (!this.pickerTopics.length) {
+      return "No topics on this page.";
+    }
+    const first = (this.pickerPage - 1) * this.pickerPerPage + 1;
+    return `Topics ${first}–${first + this.pickerTopics.length - 1} of ${this.pickerTotal} · page ${this.pickerPage}`;
+  }
+
+  get batchDestination() {
+    return this.parent
+      ? this.groups.find((group) => group.id === this.parent)?.pathLabel ||
+          "Destination no longer exists"
+      : `${this.draft.name} (top level)`;
+  }
+
+  resetPicker() {
+    this.pickerGeneration++;
+    this.pickerCategoryIds = [...this.draft.category_ids];
+    this.pickerQuery = "";
+    this.pickerTopics = [];
+    this.pickerSelected = [];
+    this.pickerTotal = 0;
+    this.pickerPage = 1;
+    this.pickerHasMore = false;
+    this.pickerBusy = false;
+    this.pickerMessage = "";
+    this.pickerError = "";
+    this.showPickerCategories = false;
+    this.showPickedTopics = false;
+    this.showSingleLookup = false;
+  }
+
+  @action
+  togglePickerCategories() {
+    this.showPickerCategories = !this.showPickerCategories;
+  }
+
+  @action
+  togglePickedTopics() {
+    this.showPickedTopics = !this.showPickedTopics;
+  }
+
+  @action
+  toggleSingleLookup() {
+    this.showSingleLookup = !this.showSingleLookup;
+  }
+
+  invalidatePickerResults() {
+    this.pickerGeneration++;
+    this.pickerTopics = [];
+    this.pickerTotal = 0;
+    this.pickerPage = 1;
+    this.pickerHasMore = false;
+    this.pickerBusy = false;
+    this.pickerError = "";
+    this.pickerMessage =
+      "Filters changed. Choose Browse topics to load results. Your selection is kept.";
+  }
+
+  @action
+  pickerCategory(id, event) {
+    const ids = new Set(this.pickerCategoryIds);
+    if (event.target.checked) {
+      ids.add(id);
+    } else {
+      ids.delete(id);
+    }
+    this.pickerCategoryIds = [...ids];
+    this.invalidatePickerResults();
+  }
+
+  @action
+  pickerSearch(event) {
+    this.pickerQuery = event.target.value;
+    this.invalidatePickerResults();
+  }
+
+  @action
+  async browseTopics(page = 1) {
+    if (this.busy || page < 1) {
+      return;
+    }
+    if (!this.pickerCategoryIds.length && !this.pickerQuery.trim()) {
+      this.pickerError = "Choose a source category or enter a title search.";
+      return;
+    }
+    const generation = ++this.pickerGeneration;
+    this.pickerBusy = true;
+    this.pickerError = "";
+    this.pickerMessage = "";
+    try {
+      const data = await ajax("/collection-navigator/admin/topics.json", {
+        data: {
+          category_ids: this.pickerCategoryIds,
+          q: this.pickerQuery.trim(),
+          page,
+        },
+      });
+      if (!this.isDestroying && generation === this.pickerGeneration) {
+        this.pickerTopics = data.topics;
+        this.pickerTotal = data.total;
+        this.pickerPage = data.page;
+        this.pickerPerPage = data.per_page;
+        this.pickerHasMore = data.has_more;
+      }
+    } catch (e) {
+      if (!this.isDestroying && generation === this.pickerGeneration) {
+        this.pickerTopics = [];
+        this.pickerHasMore = false;
+        this.pickerError =
+          "Could not load topics. Your selection and collection draft are unchanged.";
+        popupAjaxError(e);
+      }
+    } finally {
+      if (!this.isDestroying && generation === this.pickerGeneration) {
+        this.pickerBusy = false;
+      }
+    }
+  }
+
+  @action
+  pickTopic(topic, event) {
+    if (event.target.checked) {
+      if (!this.pickerSelected.some((item) => item.id === topic.id)) {
+        this.pickerSelected = [...this.pickerSelected, topic];
+      }
+    } else {
+      this.pickerSelected = this.pickerSelected.filter(
+        (item) => item.id !== topic.id
+      );
+    }
+  }
+
+  @action
+  selectPickerPage() {
+    const selected = new Map(
+      this.pickerSelected.map((topic) => [topic.id, topic])
+    );
+    this.pickerRows
+      .filter((topic) => !topic.inCollection)
+      .forEach((topic) => selected.set(topic.id, topic));
+    this.pickerSelected = [...selected.values()];
+  }
+
+  @action
+  unpickTopic(id) {
+    this.pickerSelected = this.pickerSelected.filter(
+      (topic) => topic.id !== id
+    );
+  }
+
+  @action
+  clearPickerSelection() {
+    this.pickerSelected = [];
+    this.pickerMessage =
+      "Selection cleared. The collection draft is unchanged.";
+  }
+
+  @action
+  addPickedTopics() {
+    if (this.batchDisabled) {
+      return;
+    }
+    try {
+      const result = addTopicBatch(
+        this.draft,
+        this.pickerSelected,
+        this.parent || null
+      );
+      this.setDraft(result.document);
+      const references = { ...this.references };
+      result.added.forEach((topic) => {
+        references[topic.id] = { title: topic.title, visible: topic.visible };
+      });
+      this.references = references;
+      this.pickerSelected = [];
+      this.pickerError = "";
+      this.pickerMessage = `Added ${result.added.length} topics to ${this.batchDestination}. Skipped ${result.skipped.length} already in the collection. Draft only — not saved until Save collection.`;
+    } catch (e) {
+      this.pickerError = e.message;
+    }
   }
 
   get topicContexts() {
@@ -494,6 +739,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.itemError = "";
     this.parent = "";
     this.versions = [];
+    this.resetPicker();
   }
 
   @action
@@ -539,6 +785,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.moveMessage = "";
     this.moveUndo = null;
     this.moveError = "";
+    this.resetPicker();
   }
 
   @action
@@ -634,6 +881,7 @@ export default class CollectionNavigatorEditor extends Component {
         })
       ) {
         this.setDraft(document);
+        this.resetPicker();
         this.moveUndo = null;
         this.moveMessage = "";
         this.selected = [];
@@ -827,14 +1075,156 @@ export default class CollectionNavigatorEditor extends Component {
             value={{this.newLabel}}
             {{on "input" (fn this.text "newLabel")}}
           /></label><button type="button" {{on "click" this.addGroup}}>Add group</button>
-        <label>Find existing topics by title or ID<input
-            value={{this.topicQuery}}
-            {{on "input" (fn this.text "topicQuery")}}
-          /></label><button type="button" {{on "click" this.lookup}}>Find topics</button>
-        <ul>{{#each this.results as |topic|}}<li>{{topic.title}}
-              (#{{topic.id}})
-              <button type="button" {{on "click" (fn this.addTopic topic)}}>Add
-                topic</button></li>{{/each}}</ul>
+        <fieldset class="cn-topic-picker">
+          <legend>Browse and add topics</legend>
+          <p>Source categories only filter the picker. They do not change the
+            collection's display locations. Subcategories are separate choices.</p>
+          <button
+            type="button"
+            class="btn btn-default cn-secondary-action"
+            aria-expanded={{this.showPickerCategories}}
+            {{on "click" this.togglePickerCategories}}
+          >Source categories ({{this.pickerCategoryIds.length}}
+            selected)</button>
+          {{#if this.showPickerCategories}}
+            <div class="cn-category-options">{{#each
+                this.pickerCategories
+                as |category|
+              }}
+                <label class="cn-checkbox"><input
+                    type="checkbox"
+                    checked={{category.checked}}
+                    {{on "change" (fn this.pickerCategory category.id)}}
+                  /><span>{{category.name}} (#{{category.id}})</span></label>
+              {{/each}}</div>
+          {{/if}}
+          <label>Search topic titles<input
+              type="search"
+              maxlength="200"
+              value={{this.pickerQuery}}
+              {{on "input" this.pickerSearch}}
+            /></label>
+          <p class="cn-field-help">Optional within selected categories. With no
+            categories selected, a title search checks across categories.
+            Numeric text here searches titles, not topic IDs.</p>
+          <button
+            type="button"
+            class="btn btn-default cn-secondary-action"
+            disabled={{this.pickerBusy}}
+            {{on "click" (fn this.browseTopics 1)}}
+          >Browse topics</button>
+          {{#if this.pickerBusy}}<p role="status">Loading topics…</p>{{/if}}
+          {{#if this.pickerError}}<p
+              role="alert"
+              class="cn-error"
+            >{{this.pickerError}}</p>{{/if}}
+          <p role="status">{{this.pickerMessage}}</p>
+          <p>{{this.pickerPageSummary}}</p>
+          <div class="cn-actions">
+            <button
+              type="button"
+              class="btn btn-default cn-secondary-action"
+              disabled={{this.pickerBusy}}
+              {{on "click" this.selectPickerPage}}
+            >Select this page</button>
+            <button
+              type="button"
+              class="btn btn-default cn-secondary-action"
+              disabled={{this.pickerPreviousDisabled}}
+              {{on "click" (fn this.browseTopics this.pickerPreviousPage)}}
+            >Previous page</button>
+            <button
+              type="button"
+              class="btn btn-default cn-secondary-action"
+              disabled={{this.pickerNextDisabled}}
+              {{on "click" (fn this.browseTopics this.pickerNextPage)}}
+            >Next page</button>
+          </div>
+          <ul class="cn-picker-results">{{#each
+              this.pickerRows key="id"
+              as |topic|
+            }}
+              <li><label class="cn-checkbox"><input
+                    type="checkbox"
+                    aria-label={{topic.selectLabel}}
+                    checked={{topic.checked}}
+                    disabled={{topic.inCollection}}
+                    {{on "change" (fn this.pickTopic topic)}}
+                  /><span>{{topic.title}}<span
+                      class="cn-topic-meta"
+                    >{{topic.category_name}}
+                      · #{{topic.id}}
+                      {{#unless topic.visible}} · Unlisted{{/unless}}
+                      {{#if topic.inCollection}}
+                        · Already in collection{{/if}}</span></span></label></li>
+            {{/each}}</ul>
+          <p><strong>{{this.pickerSelected.length}}
+              selected across pages and filters.</strong>
+            Nothing is added until you choose Add selected to draft.</p>
+          {{#if this.pickerSelected.length}}
+            <button
+              type="button"
+              class="btn btn-default cn-secondary-action"
+              aria-expanded={{this.showPickedTopics}}
+              {{on "click" this.togglePickedTopics}}
+            >Review selected topics</button>
+            {{#if this.showPickedTopics}}
+              <ul class="cn-picker-results">{{#each
+                  this.pickerSelected key="id"
+                  as |topic|
+                }}
+                  <li>{{topic.title}}<span
+                      class="cn-topic-meta"
+                    >{{topic.category_name}} · #{{topic.id}}</span>
+                    <button
+                      type="button"
+                      class="btn btn-default cn-secondary-action"
+                      {{on "click" (fn this.unpickTopic topic.id)}}
+                    >Remove #{{topic.id}} from selection</button></li>
+                {{/each}}</ul>
+            {{/if}}
+          {{/if}}
+          <p><strong>Batch destination:</strong>
+            {{this.batchDestination}}. Change Destination group above to add
+            elsewhere.</p>
+          {{#if this.itemDirty}}<p>Apply or Cancel the unfinished item edit
+              before adding this batch. Its changes are still in that panel.</p>{{/if}}
+          <div class="cn-actions">
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={{this.batchDisabled}}
+              {{on "click" this.addPickedTopics}}
+            >Add selected to draft ({{this.pickerSelected.length}})</button>
+            <button
+              type="button"
+              class="btn btn-default cn-secondary-action"
+              {{on "click" this.clearPickerSelection}}
+            >Clear selection</button>
+          </div>
+          <p class="cn-field-help">Adds topic links in selection order. Existing
+            entries are skipped. This does not save the collection; Cancel below
+            discards the draft, and an available Undo move is kept.</p>
+        </fieldset>
+        <button
+          type="button"
+          class="btn btn-default cn-secondary-action"
+          aria-expanded={{this.showSingleLookup}}
+          {{on "click" this.toggleSingleLookup}}
+        >Add one topic by ID or title</button>
+        {{#if this.showSingleLookup}}
+          <label>Find existing topics by title or ID<input
+              value={{this.topicQuery}}
+              {{on "input" (fn this.text "topicQuery")}}
+            /></label><button type="button" {{on "click" this.lookup}}>Find
+            topics</button>
+          <ul>{{#each this.results as |topic|}}<li>{{topic.title}}
+                (#{{topic.id}})
+                <button
+                  type="button"
+                  {{on "click" (fn this.addTopic topic)}}
+                >Add topic</button></li>{{/each}}</ul>
+        {{/if}}
         <div class="cn-actions"><button
             type="button"
             {{on "click" this.moveSelected}}

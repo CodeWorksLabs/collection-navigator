@@ -48,15 +48,35 @@ module CollectionNavigator
       render json: detail(record)
     end
     def topics
-      scope = Topic.listable_topics.order(id: :desc)
+      raw_categories = Array(params[:category_ids])
+      unless raw_categories.size <= 100 && raw_categories.all? { |id| id.to_s.match?(/\A[1-9]\d*\z/) && id.to_s.length <= 10 }
+        raise Schema::Invalid, "Choose valid source category IDs (at most 100)"
+      end
+      categories = raw_categories.map(&:to_i).uniq
+      page_value = params[:page].presence || "1"
+      unless page_value.to_s.match?(/\A[1-9]\d*\z/) && page_value.to_s.length <= 4
+        raise Schema::Invalid, "Choose a valid results page (1 to 9999)"
+      end
+      page = page_value.to_i
+      per_page = 50
+      scope = Topic.listable_topics.secured(guardian)
+      scope = scope.where(category_id: categories) if categories.present?
       if params[:id].present?
         scope = scope.where(id: params[:id].to_i)
       else
         query = params[:q].to_s.strip[0, 200]
-        return render json: { topics: [] } if query.empty?
-        scope = scope.where("title ILIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(query)}%")
+        if query.empty? && categories.empty?
+          return render json: { topics: [], total: 0, page: page, per_page: per_page, has_more: false }
+        end
+        scope = scope.where("title ILIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(query)}%") if query.present?
       end
-      render json: { topics: scope.limit(30).pluck(:id, :title, :visible).map { |id, title, visible| { id: id, title: title, visible: visible } } }
+      total = scope.count
+      rows = scope.order(:id).offset((page - 1) * per_page).limit(per_page).pluck(:id, :title, :visible, :category_id)
+      names = Category.where(id: rows.map(&:last).uniq).pluck(:id, :name).to_h
+      render json: {
+        topics: rows.map { |id, title, visible, category_id| { id: id, title: title, visible: visible, category_id: category_id, category_name: names[category_id] } },
+        total: total, page: page, per_page: per_page, has_more: page * per_page < total,
+      }
     end
 
     private

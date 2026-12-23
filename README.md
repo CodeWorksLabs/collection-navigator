@@ -24,12 +24,22 @@ production readiness. Native phone/touch, assistive technology and live browser
 storage-failure injection remain unverified; unavailable storage is covered by the
 local unit checks only. Historical checks do not establish execution of subsequent
 source changes. Reader controls and expansion defaults have been checked in the
-category-5 pilot. The new Cancel/Apply item panels and admin icon require an
-updated installed build before their live behavior can be confirmed.
+category-5 pilot. Later focused checks verified the outlined admin icon and move
+feedback, Undo preserving other unsaved edits, and whole-draft Cancel for both
+existing and new collections. The Add/Edit item panel was cleared as part of the
+new-collection cancellation check; this is not a claim of complete item-editor
+coverage. No test collection changes were saved during these cancellation checks.
+
+Public guide drafts are maintained in the CWL docs repository under
+`src/content/docs/collection-navigator/`. That is the guide-authoring source;
+these drafts are not published yet. The operator walkthrough and prerelease
+evaluation follow before wider availability.
 
 ## Features
 
-- Collection and group editor, existing-topic lookup, independent navigation labels.
+- Collection and group editor, category-based bulk topic picker, independent navigation labels.
+- Multi-category browsing, title filtering and paging, selected-topic review and
+  atomic batch additions to the draft; already-present topics are skipped.
 - Whole-branch and bulk moves, keyboard-accessible move/up/down controls.
 - Display categories and additional topic contexts separate from contained topics.
 - Manual fixed order; replies and topic activity do not reorder navigation.
@@ -61,7 +71,17 @@ Once an installed build is qualified:
    content is not created or edited by the plugin. Choose display categories and,
    optionally, additional display topic IDs. Contained topics may be from other
    categories; subcategories are not implicitly included.
-4. Add groups and existing topics. Item changes stay in the Add/Edit item panel
+4. Add groups and existing topics. Use **Browse and add topics** to choose source
+   categories, optionally search titles, and browse results in 50-topic pages.
+   Select topics or **Select this page**, review the count across pages/filters,
+   choose Destination group and **Add selected to draft**. Category names and IDs
+   distinguish similar topics. Source filters do not change display locations;
+   their initial choices mirror display categories when a collection is loaded.
+   Existing entries are skipped rather than moved or duplicated. The result shows
+   added/skipped counts; nothing is saved. Selection is cleared on whole-draft
+   Cancel, collection load/save or replacement import, and is not part of exports.
+   **Add one topic by ID or title** retains the individual-item path.
+   Item changes stay in the Add/Edit item panel
    until **Apply to draft**; **Cancel** closes it without changing the collection
    draft or earlier unsaved work. Apply or cancel unfinished item changes before
    saving the collection. Choose a destination group before adding or
@@ -75,6 +95,9 @@ Once an installed build is qualified:
    loading another collection or importing a replacement draft.
    If a moved entry or its original section has since been removed, Undo reports
    the conflict without discarding any draft work.
+   Batch addition keeps an existing Undo move available. An unfinished item edit
+   must be applied or cancelled before adding a batch; it is never discarded
+   silently. A batch that exceeds the entry limit is rejected without a partial add.
 5. Leave a topic's navigation label blank to follow its current topic title. A
    custom label stays independent. Groups may have optional Overview topic links.
 6. Choose initial expansion. Top-level only keeps the heading available and
@@ -99,8 +122,8 @@ anonymous choices are separate. Storage failure falls back to in-memory choices.
 An active topic temporarily opens its ancestors, but an explicit close remains
 closed for that view. Another topic reveals its own path without overwriting
 saved choices. Filtering also reveals paths temporarily. Reset clears only the
-current reader's current collection preferences. **Expand all** and **Collapse
-groups** are saved actions; both keep the heading and controls available. The
+current reader's current collection preferences. **Expand all** and **Collapse**
+are saved actions; both keep the heading and controls available. The
 heading can still be closed separately. **Restore default view** reloads the latest
 saved collection before clearing your choices and restoring its defaults;
 the current topic and filter may still reveal their paths temporarily.

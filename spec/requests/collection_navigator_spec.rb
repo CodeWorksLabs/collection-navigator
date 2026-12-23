@@ -132,4 +132,73 @@ RSpec.describe "Collection Navigator" do
     expect(response.status).to eq(200)
     expect(response.media_type).to eq("text/html")
   end
+
+  it "requires an administrator for the topic picker" do
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id] }
+    expect([403, 404]).to include(response.status)
+    sign_in(user)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id] }
+    expect([403, 404]).to include(response.status)
+  end
+
+  it "browses a source category without a query, includes category identity and writes nothing" do
+    sign_in(admin)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id] }
+    expect(response.status).to eq(200)
+    body = response.parsed_body
+    expect(body["topics"].map { |t| t["id"] }).to include(landing.id)
+    expect(body["topics"].all? { |t| t["category_id"] == category.id }).to eq(true)
+    expect(body["topics"].find { |t| t["id"] == landing.id }["category_name"]).to eq(category.name)
+    expect(body["page"]).to eq(1)
+    expect(body["per_page"]).to eq(50)
+    expect(response.headers["Cache-Control"]).to include("no-store")
+    expect(CollectionNavigator::Collection.count).to eq(0)
+    expect(CollectionNavigator::SavedRevision.count).to eq(0)
+  end
+
+  it "combines source categories and searches numeric title text rather than treating it as an ID" do
+    sign_in(admin)
+    other = Fabricate(:category)
+    excluded = Fabricate(:category)
+    first = Fabricate(:topic, category: category, title: "Picker 10101 Law as Amended")
+    second = Fabricate(:topic, category: other, title: "Picker 10101 Impact")
+    outside = Fabricate(:topic, category: excluded, title: "Picker 10101 Other")
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id, other.id], q: "10101" }
+    expect(response.status).to eq(200)
+    ids = response.parsed_body["topics"].map { |t| t["id"] }
+    expect(ids).to contain_exactly(first.id, second.id)
+    expect(ids).not_to include(outside.id)
+    expect(response.parsed_body["total"]).to eq(2)
+    get "/collection-navigator/admin/topics.json", params: { id: first.id }
+    expect(response.parsed_body["topics"].map { |t| t["id"] }).to eq([first.id])
+  end
+
+  it "pages results in stable topic-ID order without duplicate rows" do
+    sign_in(admin)
+    topics = 52.times.map { |i| Fabricate(:topic, category: category, title: "CN picker pagination #{i}") }
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id], q: "CN picker pagination", page: 1 }
+    first = response.parsed_body
+    expect(first["topics"].size).to eq(50)
+    expect(first["total"]).to eq(52)
+    expect(first["has_more"]).to eq(true)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id], q: "CN picker pagination", page: 2 }
+    second = response.parsed_body
+    expect(second["topics"].size).to eq(2)
+    expect(second["has_more"]).to eq(false)
+    expect((first["topics"] + second["topics"]).map { |t| t["id"] }).to eq(topics.map(&:id).sort)
+  end
+
+  it "omits deleted topics, retains the unlisted warning and rejects malformed filters" do
+    sign_in(admin)
+    removed = Fabricate(:topic, category: category, title: "Picker hidden deleted")
+    unlisted = Fabricate(:topic, category: category, title: "Picker hidden unlisted", visible: false)
+    removed.trash!(admin)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id], q: "Picker hidden" }
+    expect(response.parsed_body["topics"].map { |t| t["id"] }).to eq([unlisted.id])
+    expect(response.parsed_body["topics"][0]["visible"]).to eq(false)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: ["bad"] }
+    expect(response.status).to eq(422)
+    get "/collection-navigator/admin/topics.json", params: { category_ids: [category.id], page: 0 }
+    expect(response.status).to eq(422)
+  end
 end

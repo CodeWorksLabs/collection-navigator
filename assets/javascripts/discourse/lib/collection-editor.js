@@ -1,3 +1,5 @@
+import { LIMITS } from "./collection-validation.js";
+
 export function freshDocument() {
   return {
     format: 1,
@@ -309,6 +311,74 @@ export function beginItemEdit(document, id) {
     throw new Error("This item is no longer in the draft.");
   }
   return { isNew: false, original: { ...node }, node: { ...node } };
+}
+
+export function addTopicBatch(
+  document,
+  topics,
+  parent = null,
+  uuid = () => crypto.randomUUID()
+) {
+  if (!Array.isArray(topics) || !topics.length) {
+    throw new Error("Select topics to add to the draft.");
+  }
+  if (
+    parent &&
+    !document.nodes.some((n) => n.id === parent && n.kind === "group")
+  ) {
+    throw new Error(
+      "Choose an existing destination section or the collection's top level."
+    );
+  }
+  const requested = new Map();
+  for (const topic of topics) {
+    if (!topic || !Number.isSafeInteger(topic.id) || topic.id <= 0) {
+      throw new Error(
+        "The selection contains an invalid topic ID. Nothing was added."
+      );
+    }
+    requested.set(topic.id, topic);
+  }
+  const existing = new Set(
+    document.nodes.filter((n) => n.kind === "topic").map((n) => n.topic_id)
+  );
+  const added = [...requested.values()].filter(
+    (topic) => !existing.has(topic.id)
+  );
+  const skipped = [...requested.values()].filter((topic) =>
+    existing.has(topic.id)
+  );
+  if (document.nodes.length + added.length > LIMITS.nodes) {
+    throw new Error(
+      `The batch would exceed the ${LIMITS.nodes.toLocaleString("en-US")}-entry collection limit. Nothing was added.`
+    );
+  }
+  const identities = new Set(document.nodes.map((n) => n.id));
+  let position = ordered(document.nodes, parent).length;
+  const nodes = added.map((topic) => {
+    const id = uuid();
+    if (identities.has(id)) {
+      throw new Error(
+        "A new navigation identity conflicts with another entry. Nothing was added."
+      );
+    }
+    identities.add(id);
+    return {
+      id,
+      parent_id: parent,
+      position: position++,
+      kind: "topic",
+      topic_id: topic.id,
+      label: null,
+    };
+  });
+  return {
+    document: nodes.length
+      ? { ...document, nodes: [...document.nodes, ...nodes] }
+      : document,
+    added,
+    skipped,
+  };
 }
 
 export function beginItemAdd(document, options, uuid) {
