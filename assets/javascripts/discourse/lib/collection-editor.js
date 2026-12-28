@@ -21,21 +21,60 @@ export function draftFromSaved(savedDocument) {
 
 export function ordered(nodes, parent = null) {
   return nodes
-    .filter((n) => n.parent_id === parent)
+    .filter((n) => (n.parent_id ?? null) === parent)
     .sort((a, b) => a.position - b.position);
 }
 
 function childIndex(nodes) {
   const children = new Map();
   nodes.forEach((n) => {
-    const siblings = children.get(n.parent_id) || [];
+    const parent = n.parent_id ?? null;
+    const siblings = children.get(parent) || [];
     siblings.push(n);
-    children.set(n.parent_id, siblings);
+    children.set(parent, siblings);
   });
   children.forEach((siblings) =>
     siblings.sort((a, b) => a.position - b.position)
   );
   return children;
+}
+
+function normalizeOrder(document) {
+  const nodes = document.nodes.map((node) => ({ ...node }));
+  childIndex(nodes).forEach((siblings) =>
+    siblings.forEach((node, position) => {
+      node.position = position;
+    })
+  );
+  return { ...document, nodes };
+}
+
+export function catalogWithRecord(catalog, record) {
+  const entry = {
+    id: record.id,
+    name: record.document.name,
+    enabled: record.document.enabled,
+    revision: record.revision,
+  };
+  return catalog.some((item) => item.id === record.id)
+    ? catalog.map((item) => (item.id === record.id ? entry : item))
+    : [...catalog, entry];
+}
+
+export async function loadSavedVersions(record, fetchVersions, isCurrent) {
+  const data = await fetchVersions(record.id);
+  return isCurrent()
+    ? data.versions.map((version) => ({ ...version, collection_id: record.id }))
+    : null;
+}
+
+export function savedVersionMatches(record, version) {
+  return Boolean(
+    record &&
+    version?.collection_id === record.id &&
+    Number.isSafeInteger(version.revision) &&
+    version.revision > 0
+  );
 }
 
 export function descendants(nodes, id) {
@@ -96,7 +135,7 @@ function branchRoots(nodes, ids) {
   });
 }
 
-export function moveBranch(document, ids, parent, before = null) {
+export function moveBranch(document, ids, parent = null, before = null) {
   const nodes = document.nodes.map((n) => ({ ...n }));
   const roots = branchRoots(nodes, ids);
   if (parent && !nodes.some((n) => n.id === parent && n.kind === "group")) {
@@ -128,7 +167,7 @@ export function moveBranch(document, ids, parent, before = null) {
   destination.forEach((n, i) => {
     n.position = i;
   });
-  const parents = new Set(nodes.map((n) => n.parent_id));
+  const parents = new Set(nodes.map((n) => n.parent_id ?? null));
   for (const p of parents) {
     if (p !== parent) {
       ordered(nodes, p).forEach((n, i) => {
@@ -139,7 +178,12 @@ export function moveBranch(document, ids, parent, before = null) {
   return { ...document, nodes };
 }
 
-export function moveWithFeedback(document, ids, parent, references = {}) {
+export function moveWithFeedback(
+  document,
+  ids,
+  parent = null,
+  references = {}
+) {
   const roots = new Set(branchRoots(document.nodes, ids).map((n) => n.id));
   if (!roots.size) {
     return {
@@ -170,10 +214,12 @@ export function moveWithFeedback(document, ids, parent, references = {}) {
     undo: {
       ids: moved.map((n) => n.id),
       destination: parent,
-      sources: [...new Set(moved.map((n) => n.parent_id))].map((parentId) => ({
-        parent_id: parentId,
-        order: (children.get(parentId) || []).map((n) => n.id),
-      })),
+      sources: [...new Set(moved.map((n) => n.parent_id ?? null))].map(
+        (parentId) => ({
+          parent_id: parentId,
+          order: (children.get(parentId) || []).map((n) => n.id),
+        })
+      ),
     },
   };
 }
@@ -187,7 +233,8 @@ export function undoMove(document, undo) {
   const roots = new Set(undo.ids);
   if (
     undo.ids.some(
-      (id) => !byId.has(id) || byId.get(id).parent_id !== undo.destination
+      (id) =>
+        !byId.has(id) || (byId.get(id).parent_id ?? null) !== undo.destination
     )
   ) {
     throw new Error(
@@ -276,6 +323,7 @@ export function addNode(
       "This topic is already in the collection. Use Find to locate and move it."
     );
   }
+  document = normalizeOrder(document);
   const node = {
     id: uuid(),
     parent_id: parent,
@@ -297,7 +345,7 @@ export function removeBranches(document, ids) {
   const nodes = document.nodes
     .filter((n) => !removed.has(n.id))
     .map((n) => ({ ...n }));
-  new Set(nodes.map((n) => n.parent_id)).forEach((p) =>
+  new Set(nodes.map((n) => n.parent_id ?? null)).forEach((p) =>
     ordered(nodes, p).forEach((n, i) => {
       n.position = i;
     })
@@ -353,6 +401,10 @@ export function addTopicBatch(
       `The batch would exceed the ${LIMITS.nodes.toLocaleString("en-US")}-entry collection limit. Nothing was added.`
     );
   }
+  if (!added.length) {
+    return { document, added, skipped };
+  }
+  document = normalizeOrder(document);
   const identities = new Set(document.nodes.map((n) => n.id));
   let position = ordered(document.nodes, parent).length;
   const nodes = added.map((topic) => {

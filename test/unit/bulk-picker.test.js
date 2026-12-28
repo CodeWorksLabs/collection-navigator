@@ -216,3 +216,30 @@ test("whole-draft Cancel drops batch additions and restores saved data independe
   cancelled.nodes[0].label = "Later edit";
   assert.equal(saved.nodes[0].label, "Title I");
 });
+
+test("batch additions append after sparse nested order and preserve Cancel and Undo", () => {
+  const saved = sample();
+  saved.nodes[2].position = 100;
+  const before = JSON.stringify(saved);
+  const move = moveWithFeedback(saved, [id(1)], id(2));
+  move.document.nodes.find((n) => n.id === id(3)).position = 100;
+  let next = 4;
+  const result = addTopicBatch(
+    move.document,
+    [{ id: 434 }, { id: 435 }],
+    id(1),
+    () => id(next++)
+  );
+  assert.equal(validateDocument(result.document), result.document);
+  assert.deepEqual(
+    ordered(result.document.nodes, id(1)).map((n) => n.topic_id),
+    [433, 434, 435]
+  );
+  const restored = undoMove(result.document, move.undo);
+  assert.deepEqual(
+    ordered(restored.nodes, id(1)).map((n) => n.topic_id),
+    [433, 434, 435]
+  );
+  assert.equal(JSON.stringify(saved), before);
+  assert.deepEqual(draftFromSaved(saved), saved);
+});

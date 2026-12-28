@@ -39,7 +39,7 @@ module CollectionNavigator
         fail! "Unknown item kind" unless %w[group topic].include?(n["kind"])
         label!(n["label"], required: n["kind"] == "group")
         fail! "Invalid parent identity" unless n["parent_id"].nil? || (n["parent_id"].is_a?(String) && UUID.match?(n["parent_id"]))
-        fail! "Position must be a nonnegative integer" unless n["position"].is_a?(Integer) && n["position"] >= 0
+        fail! "Position must be a nonnegative safe integer" unless n["position"].is_a?(Integer) && n["position"].between?(0, 9_007_199_254_740_991)
         slot = [n["parent_id"], n["position"]]
         fail! "Duplicate sibling position" if positions[slot]
         positions[slot] = true

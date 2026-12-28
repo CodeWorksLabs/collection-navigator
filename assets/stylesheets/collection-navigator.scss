@@ -177,6 +177,17 @@
     background: var(--secondary);
   }
 
+  .cn-batch-status {
+    min-height: 1.5em;
+    margin-block: 0.5rem;
+    font-weight: 600;
+
+    &:not(:empty) {
+      border-inline-start: 3px solid var(--tertiary);
+      padding-inline-start: 0.5rem;
+    }
+  }
+
   .cn-picker-results {
     list-style: none;
     padding: 0;

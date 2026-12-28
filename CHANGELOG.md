@@ -1,6 +1,28 @@
 # Changelog
 
-## 0.1.0 — Unreleased
+## 0.1.0-rc.1
+
+First release candidate for controlled evaluation and feedback; not a stable
+release. Back up the forum and export collections before installing or updating.
+
+### Release-candidate preparation corrections
+
+- Keep imported entries visible when a root parent is omitted, including draft
+  preview, moves and Undo, without adding fields to the imported document.
+- Preserve sparse sibling order when adding items or batches; align the server
+  position range with JavaScript safe integers.
+- Discard delayed saved-version responses after changing collection or leaving
+  the editor, and bind Restore to the displayed version's collection.
+- Update collection names/revisions directly from successful Save and Restore
+  responses. Remove the secondary catalog request that could obscure a saved
+  result with an unrelated error.
+- Show batch-addition feedback beside Add selected to draft, with a visible
+  status treatment and the existing destination/count/unsaved-state wording.
+- Add focused regressions in the existing runners. Local results: 57 Node tests
+  and 9 Ruby schema tests (19 assertions), all passing. The existing 15 native
+  request examples also passed on Discourse v2026.12.0 (`91846bed`) on December 28,
+  2026, with no failures or rerun. Browser/lifecycle and other-version coverage
+  remain separate.
 
 ### Category-5 pilot follow-up
 
@@ -53,7 +75,8 @@ native-suite run or wider compatibility qualification for the final candidate.
 - Retain collection URL context through ordinary page navigation for links and
   selector changes, without a Core routing override.
 
-Ten native request examples pass on the recorded lab Core. Bounded live browser
+The original ten-example native suite later grew to fifteen with the bulk picker;
+all fifteen passed on the recorded lab Core for candidate `fa1b673`. Bounded live browser
 checks cover editor persistence/history/concurrency/import and large-collection
 navigation, including a narrow viewport. Follow-up checks confirm Back/Forward
 context, anonymous/signed-in preference separation, a valid real export artifact,

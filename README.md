@@ -5,12 +5,21 @@ Collections can span categories without moving topics, copying their contents or
 changing access permissions. The operator's editor manages one curated hierarchy;
 readers receive only the destinations they can access.
 
-## Current status
+## Release status and verification
 
-Initial implementation, not published as a release. A controlled category-5 pilot
-is running on Repeal; categories 17 and 18 have not been migrated to this plugin.
-Ten native request examples pass on the recorded Discourse 2026.10.0-latest
-lab build (`acf8e701`), alongside the local unit and schema checks. Live browser
+**0.1.0-rc.1 is a prerelease candidate**, intended for controlled evaluation and
+feedback, not a stable release. Keep a current Discourse backup and collection
+exports before installation or updates.
+
+The verified release target is **Discourse v2026.12.0** (`91846bed`). Other
+Discourse release lines are not qualified by the current results.
+The native request suite contains **15 examples**. All 15 passed for candidate
+`fa1b673` on the recorded Discourse 2026.10.0-latest lab build (`acf8e701`).
+The corrected candidate passed **57 local Node tests** and **9 Ruby schema tests**
+(19 assertions). On December 28, 2026, all **15 native request examples** also
+passed on Discourse **v2026.12.0** (`91846bed`), with no failures or rerun. That
+request-suite result does not establish complete browser, lifecycle or other-
+version compatibility. Historical live browser
 checks covered editor saving, version restore, stale-edit refusal, draft import,
 reader preferences and a synthetic 307-topic/75-group collection, including a
 390-pixel-wide navigation menu. Follow-up checks confirmed browser Back/Forward
@@ -30,10 +39,8 @@ existing and new collections. The Add/Edit item panel was cleared as part of the
 new-collection cancellation check; this is not a claim of complete item-editor
 coverage. No test collection changes were saved during these cancellation checks.
 
-Public guide drafts are maintained in the CWL docs repository under
-`src/content/docs/collection-navigator/`. That is the guide-authoring source;
-these drafts are not published yet. The operator walkthrough and prerelease
-evaluation follow before wider availability.
+Full public guides are being prepared for CodeWorksLabs Docs. The configuration,
+backup and recovery instructions below remain available in this repository.
 
 ## Features
 
@@ -51,15 +58,18 @@ evaluation follow before wider availability.
 
 ## Installation and configuration
 
-Install this directory as `plugins/collection-navigator` in an approved Discourse
-checkout using the forum's normal plugin process. The first installation requires
-the included migration to be applied by the ordinary web build; it creates two
-plugin tables. No data-container
-rebuild or unrelated infrastructure change is required.
+Install as `plugins/collection-navigator` using the forum's normal plugin process.
+For the release candidate, pin the Git clone to `v0.1.0-rc.1` in the existing
+plugin clone list of your web-container configuration:
 
-For Phil's live forums, **Phil runs all build/rebuild commands in his terminal**.
-Keep any additional rollout explicitly approved; the limited production pilot is
-not a substitute for verification in the approved lab.
+```text
+git clone --branch v0.1.0-rc.1 --depth 1 https://github.com/CodeWorksLabs/collection-navigator.git
+```
+
+Rebuild the web container using your installation's normal procedure. The first
+installation applies the included migration, creating two plugin-owned tables;
+it does not require rebuilding a separate data container. Verify the installation
+and retain a recovery backup before publishing navigation to readers.
 
 Once an installed build is qualified:
 
@@ -152,7 +162,11 @@ collection creates fresh identities. A topic has one topic-item placement within
 each collection; duplicate additions offer locating/moving the existing entry.
 
 Each successful save records an immutable version. Restoring a saved version
-creates a new revision; it does not erase history. Deleted/unlisted targets are
+creates a new revision; it does not erase history. Version lists and Restore
+actions are bound to their originating collection, so changing collections
+discards a late response. Save and Restore update the collection selector from
+the saved response, without a second catalog request obscuring the result.
+Deleted/unlisted targets are
 reported in administration and omitted from reader navigation. A collection whose
 landing topic is inaccessible is not exposed. Empty groups with no accessible
 destinations are pruned. Linking a topic never grants access to it.
@@ -163,8 +177,9 @@ not recreate another plugin's old sidebar: keep that provider's saved configurat
 separately. If a future update changes the stored format, restoring only the old
 web image is not a full rollback; preserve the matching database/export as well.
 
-The first Repeal cutover is category 5, then 17 and 18, after lab verification and
-explicit provider handoff. Existing topic contents, URLs and discussions stay put.
+Use one sidebar provider per display context. Preserve any previous provider's
+configuration before changing it. Existing topic contents, URLs and discussions
+stay put.
 
 ## Safeguards and format
 
@@ -173,6 +188,11 @@ landing topic, initial expansion and flat item list. Items have stable UUIDs,
 parent UUID, sibling position, kind, optional label, topic/overview ID and optional
 group expansion default. Only internal integer topic references are accepted;
 labels are text, never executable HTML.
+
+A missing root parent is treated like an explicit null parent without rewriting
+the imported payload. Sparse sibling positions preserve their visible order;
+adding an item or batch makes positions contiguous before appending. Position
+values must be nonnegative safe integers on both client and server.
 
 Initial safety bounds are 4 MiB per document, 10,000 items, 64 levels and 500
 Unicode characters per label. These are explicit payload/tree-processing guards,

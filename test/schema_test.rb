@@ -59,4 +59,19 @@ class CollectionSchemaTest < Minitest::Test
     d["nodes"] << { "id" => SecureRandom.uuid, "parent_id" => parent, "position" => 0, "kind" => "topic", "topic_id" => 44 }
     assert_raises(Schema::Invalid) { Schema.validate!(d) }
   end
+
+  def test_accepts_omitted_root_parent_and_sparse_safe_order_without_rewriting_data
+    d = document
+    d["nodes"][0].delete("parent_id")
+    d["nodes"][0]["position"] = 9_007_199_254_740_991
+    before = JSON.generate(d)
+    assert_equal d, Schema.validate!(d)
+    assert_equal before, JSON.generate(d)
+  end
+
+  def test_rejects_positions_above_javascript_safe_integer_range
+    d = document
+    d["nodes"][0]["position"] = 9_007_199_254_740_992
+    assert_raises(Schema::Invalid) { Schema.validate!(d) }
+  end
 end

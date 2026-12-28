@@ -12,16 +12,19 @@ import {
   applyItemEdit,
   beginItemAdd,
   beginItemEdit,
+  catalogWithRecord,
   changeSummary,
   draftFromSaved,
   freshDocument,
   itemEditChanged,
+  loadSavedVersions,
   moveBranch,
   moveWithFeedback,
   ordered,
   outline,
   previewCollection,
   removeBranches,
+  savedVersionMatches,
   undoMove,
 } from "../lib/collection-editor";
 import { CollectionView } from "../lib/collection-navigation";
@@ -72,6 +75,7 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked showSingleLookup = false;
   lookupGeneration = 0;
   pickerGeneration = 0;
+  historyGeneration = 0;
   allowExit = false;
 
   constructor() {
@@ -84,6 +88,7 @@ export default class CollectionNavigatorEditor extends Component {
     super.willDestroy(...arguments);
     this.lookupGeneration++;
     this.pickerGeneration++;
+    this.historyGeneration++;
     window.removeEventListener("beforeunload", this.beforeUnload);
     this.router.off("routeWillChange", this.routeWillChange);
   }
@@ -712,6 +717,8 @@ export default class CollectionNavigatorEditor extends Component {
       return;
     }
     const id = event.target.value;
+    this.historyGeneration++;
+    this.versions = [];
     if (!id) {
       this.resetNewDraft();
       return;
@@ -729,6 +736,7 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   resetNewDraft() {
+    this.historyGeneration++;
     this.record = null;
     this.references = {};
     this.setDraft(draftFromSaved());
@@ -772,6 +780,8 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   accept(data) {
+    this.historyGeneration++;
+    this.savedCatalog = catalogWithRecord(this.catalog, data);
     this.record = data;
     this.references = data.references;
     this.draft = draftFromSaved(data.document);
@@ -826,10 +836,6 @@ export default class CollectionNavigatorEditor extends Component {
         }
       );
       this.accept(data);
-      const catalog = await ajax(
-        "/collection-navigator/admin/collections.json"
-      );
-      this.savedCatalog = catalog.collections;
       this.message = `Saved revision ${data.revision}.`;
     } catch (e) {
       popupAjaxError(e);
@@ -940,33 +946,58 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async history() {
+    if (this.busy || !this.record) {
+      return;
+    }
+    const record = this.record;
+    const generation = ++this.historyGeneration;
+    const isCurrent = () =>
+      !this.isDestroying &&
+      !this.isDestroyed &&
+      generation === this.historyGeneration &&
+      record === this.record;
     try {
-      this.versions = (
-        await ajax(
-          `/collection-navigator/admin/collections/${this.record.id}/versions.json`
-        )
-      ).versions;
+      const versions = await loadSavedVersions(
+        record,
+        (id) =>
+          ajax(`/collection-navigator/admin/collections/${id}/versions.json`),
+        isCurrent
+      );
+      if (versions) {
+        this.versions = versions;
+      }
     } catch (e) {
-      popupAjaxError(e);
+      if (isCurrent()) {
+        popupAjaxError(e);
+      }
     }
   }
 
   @action
-  async restore(revision) {
+  async restore(version) {
+    const record = this.record;
+    if (!savedVersionMatches(record, version)) {
+      this.error =
+        "These saved versions are no longer current. Open Saved versions again.";
+      return;
+    }
     if (
       this.busy ||
       !(await this.dialog.yesNoConfirm({
-        message: `Restore saved revision ${revision} as a new revision? Unsaved edits will be replaced. Export your draft first if needed.`,
+        message: `Restore saved revision ${version.revision} of “${record.document.name}” as a new revision? Unsaved edits will be replaced. Export your draft first if needed.`,
       }))
     ) {
+      return;
+    }
+    if (record !== this.record || this.isDestroying || this.isDestroyed) {
       return;
     }
     this.busy = true;
     try {
       this.accept(
         await ajax(
-          `/collection-navigator/admin/collections/${this.record.id}/restore/${revision}.json`,
-          { type: "POST", data: { expected_revision: this.record.revision } }
+          `/collection-navigator/admin/collections/${record.id}/restore/${version.revision}.json`,
+          { type: "POST", data: { expected_revision: record.revision } }
         )
       );
       this.message = `Restored as revision ${this.record.revision}.`;
@@ -1118,7 +1149,6 @@ export default class CollectionNavigatorEditor extends Component {
               role="alert"
               class="cn-error"
             >{{this.pickerError}}</p>{{/if}}
-          <p role="status">{{this.pickerMessage}}</p>
           <p>{{this.pickerPageSummary}}</p>
           <div class="cn-actions">
             <button
@@ -1202,6 +1232,11 @@ export default class CollectionNavigatorEditor extends Component {
               {{on "click" this.clearPickerSelection}}
             >Clear selection</button>
           </div>
+          <p
+            class="cn-batch-status"
+            role="status"
+            aria-live="polite"
+          >{{this.pickerMessage}}</p>
           <p class="cn-field-help">Adds topic links in selection order. Existing
             entries are skipped. This does not save the collection; Cancel below
             discards the draft, and an available Undo move is kept.</p>
@@ -1392,7 +1427,7 @@ export default class CollectionNavigatorEditor extends Component {
               <button
                 type="button"
                 disabled={{this.busy}}
-                {{on "click" (fn this.restore version.revision)}}
+                {{on "click" (fn this.restore version)}}
               >Restore</button></li>{{/each}}</ul>{{/if}}
     </section>
   </template>

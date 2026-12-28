@@ -5,14 +5,18 @@ import {
   applyItemEdit,
   beginItemAdd,
   beginItemEdit,
+  catalogWithRecord,
   changeSummary,
   draftFromSaved,
   freshDocument,
   itemEditChanged,
+  loadSavedVersions,
   moveBranch,
   moveWithFeedback,
   outline,
+  previewCollection,
   removeBranches,
+  savedVersionMatches,
   undoMove,
 } from "../../assets/javascripts/discourse/lib/collection-editor.js";
 import {
@@ -28,6 +32,143 @@ function sample() {
   d = addNode(d, { kind: "topic", topicId: 40, parent: id(1) }, () => id(3));
   return d;
 }
+
+test("omitted root parents remain visible through import, load, preview and move Undo", () => {
+  const saved = sample();
+  delete saved.nodes[0].parent_id;
+  const before = JSON.stringify(saved);
+  const imported = importDocument(
+    JSON.stringify({ collection_id: "same", document: saved }),
+    "same"
+  );
+  const loaded = draftFromSaved(imported);
+  assert.deepEqual(
+    outline(loaded).map((n) => n.id),
+    [id(1), id(3), id(2)]
+  );
+  assert.equal(previewCollection(loaded).nodes[0].children[0].topic_id, 40);
+  const move = moveWithFeedback(loaded, [id(1)], id(2));
+  const restored = undoMove(move.document, move.undo);
+  assert.deepEqual(
+    outline(restored).map((n) => n.id),
+    [id(1), id(3), id(2)]
+  );
+  assert.equal(JSON.stringify(saved), before);
+  assert.equal(Object.hasOwn(imported.nodes[0], "parent_id"), false);
+  const copied = importDocument(
+    JSON.stringify({ collection_id: "same", document: saved }),
+    "other",
+    (() => {
+      let next = 10;
+      return () => id(next++);
+    })()
+  );
+  assert.equal(copied.nodes[0].parent_id, null);
+  assert.equal(copied.nodes[2].parent_id, copied.nodes[0].id);
+});
+
+test("single additions append after sparse root order without mutating imported data", () => {
+  for (const position of [2, Number.MAX_SAFE_INTEGER]) {
+    const document = sample();
+    document.nodes[0].position = position;
+    document.nodes[1].position = 0;
+    const before = JSON.stringify(document);
+    validateDocument(document);
+    const next = addNode(document, { kind: "group", label: "Last" }, () =>
+      id(4)
+    );
+    assert.equal(validateDocument(next), next);
+    assert.deepEqual(
+      outline(next).map((n) => n.id),
+      [id(2), id(1), id(3), id(4)]
+    );
+    assert.equal(JSON.stringify(document), before);
+  }
+});
+
+test("a delayed saved-version response cannot populate another collection", async () => {
+  const a = { id: "a" };
+  let current = a;
+  let resolve;
+  const result = loadSavedVersions(
+    a,
+    (requestedId) => {
+      assert.equal(requestedId, "a");
+      return new Promise((done) => {
+        resolve = done;
+      });
+    },
+    () => current === a
+  );
+  current = { id: "b" };
+  resolve({ versions: [{ revision: 1 }] });
+  assert.equal(await result, null);
+});
+
+test("saved versions are bound to their originating collection and positive revision", async () => {
+  const record = { id: "a" };
+  const versions = await loadSavedVersions(
+    record,
+    async () => ({ versions: [{ revision: 2, created_at: "retained" }] }),
+    () => true
+  );
+  assert.deepEqual(versions, [
+    { collection_id: "a", revision: 2, created_at: "retained" },
+  ]);
+  assert.equal(savedVersionMatches(record, versions[0]), true);
+  assert.equal(savedVersionMatches({ id: "b" }, versions[0]), false);
+  assert.equal(
+    savedVersionMatches(record, { collection_id: "a", revision: 0 }),
+    false
+  );
+  assert.equal(savedVersionMatches(record, { revision: 2 }), false);
+});
+
+test("invalidated same-collection or destroyed-editor history is discarded", async () => {
+  let live = true;
+  let resolve;
+  const result = loadSavedVersions(
+    { id: "a" },
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+    () => live
+  );
+  live = false;
+  resolve({ versions: [{ revision: 1 }] });
+  assert.equal(await result, null);
+});
+
+test("saved and restored catalog identity updates directly from the durable response", () => {
+  const existing = [
+    { id: "a", name: "Old name", enabled: false, revision: 1 },
+    { id: "b", name: "Other collection", enabled: true, revision: 4 },
+  ];
+  const before = JSON.stringify(existing);
+  const response = {
+    id: "a",
+    revision: 3,
+    document: { name: "Restored name", enabled: true },
+  };
+  const catalog = catalogWithRecord(existing, response);
+  assert.deepEqual(catalog[0], {
+    id: "a",
+    name: "Restored name",
+    enabled: true,
+    revision: 3,
+  });
+  assert.deepEqual(catalog[1], existing[1]);
+  assert.equal(JSON.stringify(existing), before);
+  const created = catalogWithRecord(catalog, {
+    ...response,
+    id: "new",
+    revision: 1,
+  });
+  assert.equal(created.length, 3);
+  assert.equal(created.at(-1).id, "new");
+  assert.equal(created.at(-1).revision, 1);
+});
 
 test("collection Cancel restores an independent saved draft without changing saved data", () => {
   const saved = sample();
