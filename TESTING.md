@@ -1,0 +1,125 @@
+# Testing and compatibility
+
+[Back to the README](README.md)
+
+## Compatibility follows Discourse releases
+
+Our compatibility goal follows Discourse's supported monthly releases and active
+Extended Support Releases (ESR). This is the intended coverage, not a claim that
+every supported line has already passed. See
+[Discourse's release-channel guidance](https://meta.discourse.org/t/understanding-discourse-release-channels/264400)
+for the upstream support policy.
+
+The released RC1 source is `a8aeb0c`. Recorded full Discourse checks cover
+v2026.12.0. The final import-lifetime correction has local regression coverage;
+it was not followed by a new installed-browser run.
+
+| Discourse target                        | Recorded coverage                                                                                                                   | RC1 compatibility status                                           |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| v2026.12.0, Core `91846bed`, Ruby 4.0.7 | 15 native request examples; later clean installation, update/recovery and focused browser checks before the final import correction | Recorded checks available; final client correction covered locally |
+| Older supported monthly release lines   | No RC1 verification on an exact supported older release                                                                             | Not yet verified                                                   |
+| Active ESR release lines                | No RC1 verification on an exact ESR release                                                                                         | Not yet verified                                                   |
+| Development `main`                      | No RC1 verification on a current development commit                                                                                 | Not yet verified                                                   |
+
+There were earlier development results on Core `acf8e701`
+(2026.10.0-latest, Ruby 3.4.10), using plugin candidate `fa1b673`.
+Those results are historical; they do not establish RC1 compatibility with an
+older monthly release or ESR.
+
+Discourse release and Ruby version are separate parts of the test target.
+Testing on a newer Ruby does not establish older-Discourse compatibility, and
+an older Discourse release should not be assumed to use an older Ruby.
+The older-release gap must be closed by running the current plugin against
+the relevant exact Discourse releases with their required dependencies.
+
+## Outstanding compatibility work
+
+- Verify RC1 on the older monthly releases that are still supported and on the
+  active ESR line, using the existing test suites and installation workflows.
+- Record the exact Discourse, plugin and Ruby versions for each result.
+- Keep older development results separate from new RC1 results.
+- If a release needs a code adjustment, establish and test that compatibility
+  before advertising support. No older-version compatibility branch is currently
+  published for Collection Navigator.
+
+These are outstanding checks, not a report of incompatibility.
+
+## Detailed testing record
+
+**0.1.0-rc.1 is a prerelease candidate**, intended for controlled evaluation and
+feedback, not a stable release. Keep a current Discourse backup and collection
+exports before installation or updates.
+
+The recorded release target is **Discourse v2026.12.0** (`91846bed`). Other
+Discourse release lines are not established by the current results.
+The native request suite contains **15 examples**. All 15 passed for candidate
+`fa1b673` on the recorded Discourse 2026.10.0-latest lab build (`acf8e701`).
+The December 28 correction snapshot passed **57 local Node tests** and **9 Ruby
+schema tests** (19 assertions). On December 28, 2026, all **15 native request examples** also
+passed on Discourse **v2026.12.0** (`91846bed`), with no failures or rerun. That
+request-suite result does not establish complete browser, lifecycle or other-
+version compatibility. Historical live browser
+checks covered editor saving, version restore, stale-edit refusal, draft import,
+reader preferences and a synthetic 307-topic/75-group collection, including a
+390-pixel-wide navigation menu. Follow-up checks confirmed browser Back/Forward
+collection context, separate anonymous and signed-in choices across reload/login,
+and ordinary topic/sidebar fallback while disabled, followed by restoration of the
+original enabled setting. A real browser-exported JSON file was saved and validated;
+the browser download-event API did not provide a completion receipt.
+
+The December 29 import-lifetime correction passed **66 local Node tests**, including
+nine new asynchronous import regression cases. Those checks cover Cancel,
+collection/draft changes, disposal, competing reads and delayed confirmation while
+preserving validation and import identities. They exercise the production import
+coordinator in the existing Node runner, not a new live-browser or native test run.
+The earlier native/browser/lifecycle observations predate that correction.
+
+These observations do not establish compatibility with other Core versions or
+production readiness. Native phone/touch, assistive technology and live browser
+storage-failure injection remain unverified; unavailable storage is covered by the
+local unit checks only. Historical checks do not establish execution of subsequent
+source changes. Reader controls and expansion defaults have been checked in the
+category-5 pilot. Later focused checks verified the outlined admin icon and move
+feedback, Undo preserving other unsaved edits, and whole-draft Cancel for both
+existing and new collections. The Add/Edit item panel was cleared as part of the
+new-collection cancellation check; this is not a claim of complete item-editor
+coverage. No test collection changes were saved during these cancellation checks.
+
+The [administrator guide](ADMIN_GUIDE.md) contains the configuration, backup and
+recovery instructions.
+
+## Running the existing checks
+
+From the plugin repository:
+
+```text
+npm test
+ruby test/schema_test.rb
+```
+
+From a Discourse checkout with the plugin installed:
+
+```text
+LOAD_PLUGINS=1 bundle exec rspec plugins/collection-navigator/spec
+```
+
+The native request suite covers authorization, permission changes,
+unlisted/deleted destinations, atomic invalid saves, stale edits,
+cross-category content and version restoration.
+
+Browser coverage includes the admin editor, keyboard and narrow-screen
+navigation, long labels, saved-version history, browser storage handling,
+ordinary forum navigation and disabling the plugin. Recorded observations and
+remaining limits are distinguished above; a narrow viewport is not a
+native-phone test.
+
+In a source-based Discourse development checkout, building Core's Rolldown
+frontend alone does not build plugin JavaScript. The existing plugin-asset task
+is:
+
+```text
+bundle exec rake assets:precompile:build_plugins
+```
+
+This is a development instruction, not an extra installation step for an
+administrator following the standard `app.yml` installation procedure.
