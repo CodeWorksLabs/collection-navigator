@@ -8,6 +8,7 @@ import {
   catalogWithRecord,
   changeSummary,
   draftFromSaved,
+  DraftImporter,
   freshDocument,
   itemEditChanged,
   loadSavedVersions,
@@ -32,6 +33,223 @@ function sample() {
   d = addNode(d, { kind: "topic", topicId: 40, parent: id(1) }, () => id(3));
   return d;
 }
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function importFixture() {
+  const editor = { record: { id: "same" }, draft: sample() };
+  const importer = new DraftImporter(editor);
+  const prompts = [];
+  const applied = [];
+  const errors = [];
+  const callbacks = {
+    confirm: (summary) => {
+      prompts.push(summary);
+      return true;
+    },
+    apply: (document) => {
+      applied.push(document);
+      editor.draft = document;
+    },
+    onError: (error) => errors.push(error.message),
+  };
+  const text = (name = "Imported") =>
+    JSON.stringify({
+      collection_id: "same",
+      document: { ...sample(), name },
+    });
+  const file = (name) => ({ size: 1, text: async () => text(name) });
+  return { editor, importer, callbacks, prompts, applied, errors, text, file };
+}
+
+test("pending imports are ignored after Cancel, replacement, collection change or disposal", async () => {
+  const changes = [
+    (f) => f.importer.invalidate(),
+    (f) => (f.editor.draft = draftFromSaved(f.editor.draft)),
+    (f) => (f.editor.record = { id: "other" }),
+    (f) => (f.editor.record = { id: "same" }),
+    (f) => (f.editor.isDestroying = true),
+    (f) => (f.editor.isDestroyed = true),
+    (f) => f.importer.dispose(),
+  ];
+  for (const change of changes) {
+    const f = importFixture();
+    const read = deferred();
+    const result = f.importer.run(
+      { size: 1, text: () => read.promise },
+      f.callbacks
+    );
+    change(f);
+    const before = JSON.stringify(f.editor.draft);
+    read.resolve(f.text());
+    assert.equal(await result, false);
+    assert.equal(JSON.stringify(f.editor.draft), before);
+    assert.deepEqual([f.prompts, f.applied, f.errors], [[], [], []]);
+  }
+});
+
+test("only the latest selected import can complete regardless of read order", async () => {
+  for (const oldFirst of [true, false]) {
+    const f = importFixture();
+    const oldRead = deferred();
+    const newRead = deferred();
+    const older = f.importer.run(
+      { size: 1, text: () => oldRead.promise },
+      f.callbacks
+    );
+    const newer = f.importer.run(
+      { size: 1, text: () => newRead.promise },
+      f.callbacks
+    );
+    if (oldFirst) {
+      oldRead.resolve(f.text("Old import"));
+      assert.equal(await older, false);
+      assert.equal(f.prompts.length, 0);
+    }
+    newRead.resolve(f.text("Newest import"));
+    assert.equal(await newer, true);
+    if (!oldFirst) {
+      oldRead.resolve(f.text("Old import"));
+      assert.equal(await older, false);
+    }
+    assert.equal(f.prompts.length, 1);
+    assert.equal(f.applied.length, 1);
+    assert.equal(f.editor.draft.name, "Newest import");
+  }
+});
+
+test("imports recheck their binding after asynchronous replacement confirmation", async () => {
+  const changes = [
+    (f) => f.importer.invalidate(),
+    (f) => (f.editor.draft = { ...f.editor.draft, name: "Later edit" }),
+    (f) => (f.editor.record = { id: "other" }),
+    (f) => (f.editor.record = null),
+    (f) => (f.editor.busy = true),
+    (f) => f.importer.dispose(),
+  ];
+  for (const change of changes) {
+    const f = importFixture();
+    const entered = deferred();
+    const confirmation = deferred();
+    const result = f.importer.run(f.file(), {
+      ...f.callbacks,
+      confirm: () => {
+        entered.resolve();
+        return confirmation.promise;
+      },
+    });
+    await entered.promise;
+    change(f);
+    const before = JSON.stringify(f.editor.draft);
+    confirmation.resolve(true);
+    assert.equal(await result, false);
+    assert.equal(JSON.stringify(f.editor.draft), before);
+    assert.deepEqual([f.applied, f.errors], [[], []]);
+  }
+});
+
+test("a newer import supersedes an older pending confirmation", async () => {
+  const f = importFixture();
+  const entered = deferred();
+  const confirmation = deferred();
+  const older = f.importer.run(f.file("Old import"), {
+    ...f.callbacks,
+    confirm: () => {
+      entered.resolve();
+      return confirmation.promise;
+    },
+  });
+  await entered.promise;
+  assert.equal(await f.importer.run(f.file("New import"), f.callbacks), true);
+  confirmation.resolve(true);
+  assert.equal(await older, false);
+  assert.equal(f.applied.length, 1);
+  assert.equal(f.editor.draft.name, "New import");
+});
+
+test("current imports preserve same-collection identities and regenerate other/new identities", async () => {
+  for (const record of [{ id: "same" }, { id: "other" }, null]) {
+    const f = importFixture();
+    f.editor.record = record;
+    assert.equal(await f.importer.run(f.file(), f.callbacks), true);
+    const nodes = f.editor.draft.nodes;
+    assert.equal(validateDocument(f.editor.draft), f.editor.draft);
+    assert.equal(nodes[0].id === id(1), record?.id === "same");
+    assert.equal(nodes[2].parent_id, nodes[0].id);
+    assert.equal(f.prompts.length, 1);
+    assert.deepEqual(f.errors, []);
+  }
+});
+
+test("invalid, oversized or failed current import reads leave the draft atomic", async () => {
+  const invalidFiles = [
+    { size: 1, text: async () => "not JSON" },
+    { size: 1, text: async () => '{"document":{"format":99}}' },
+    {
+      size: Number.MAX_SAFE_INTEGER,
+      text: () => assert.fail("oversized import must not be read"),
+    },
+    { size: 1, text: async () => Promise.reject(new Error("Read failed")) },
+  ];
+  for (const file of invalidFiles) {
+    const f = importFixture();
+    const before = JSON.stringify(f.editor.draft);
+    assert.equal(await f.importer.run(file, f.callbacks), false);
+    assert.equal(JSON.stringify(f.editor.draft), before);
+    assert.equal(f.errors.length, 1);
+    assert.deepEqual([f.prompts, f.applied], [[], []]);
+  }
+});
+
+test("a stale rejected import cannot show an error in the later editor state", async () => {
+  const f = importFixture();
+  const read = deferred();
+  const result = f.importer.run(
+    { size: 1, text: () => read.promise },
+    f.callbacks
+  );
+  f.importer.invalidate();
+  read.reject(new Error("Old read failed"));
+  assert.equal(await result, false);
+  assert.deepEqual([f.prompts, f.applied, f.errors], [[], [], []]);
+});
+
+test("an empty latest file selection invalidates earlier import intent", async () => {
+  const f = importFixture();
+  const read = deferred();
+  const older = f.importer.run(
+    { size: 1, text: () => read.promise },
+    f.callbacks
+  );
+  assert.equal(await f.importer.run(undefined, f.callbacks), false);
+  read.resolve(f.text());
+  assert.equal(await older, false);
+  assert.deepEqual([f.prompts, f.applied, f.errors], [[], [], []]);
+});
+
+test("declined imports and imports while the editor is busy do not replace drafts", async () => {
+  const f = importFixture();
+  const before = JSON.stringify(f.editor.draft);
+  assert.equal(
+    await f.importer.run(f.file(), {
+      ...f.callbacks,
+      confirm: async () => false,
+    }),
+    false
+  );
+  f.editor.busy = true;
+  assert.equal(await f.importer.run(f.file(), f.callbacks), false);
+  assert.equal(JSON.stringify(f.editor.draft), before);
+  assert.deepEqual([f.applied, f.errors], [[], []]);
+});
 
 test("omitted root parents remain visible through import, load, preview and move Undo", () => {
   const saved = sample();

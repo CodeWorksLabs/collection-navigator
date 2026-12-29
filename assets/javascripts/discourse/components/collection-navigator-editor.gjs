@@ -15,6 +15,7 @@ import {
   catalogWithRecord,
   changeSummary,
   draftFromSaved,
+  DraftImporter,
   freshDocument,
   itemEditChanged,
   loadSavedVersions,
@@ -28,11 +29,7 @@ import {
   undoMove,
 } from "../lib/collection-editor";
 import { CollectionView } from "../lib/collection-navigation";
-import {
-  importDocument,
-  LIMITS,
-  validateDocument,
-} from "../lib/collection-validation";
+import { validateDocument } from "../lib/collection-validation";
 
 export default class CollectionNavigatorEditor extends Component {
   @service router;
@@ -76,6 +73,7 @@ export default class CollectionNavigatorEditor extends Component {
   lookupGeneration = 0;
   pickerGeneration = 0;
   historyGeneration = 0;
+  importer = new DraftImporter(this);
   allowExit = false;
 
   constructor() {
@@ -86,6 +84,7 @@ export default class CollectionNavigatorEditor extends Component {
 
   willDestroy() {
     super.willDestroy(...arguments);
+    this.importer.dispose();
     this.lookupGeneration++;
     this.pickerGeneration++;
     this.historyGeneration++;
@@ -440,6 +439,7 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   setDraft(next) {
+    this.importer.invalidate();
     this.draft = next;
     this.preview = null;
     this.message = "";
@@ -707,6 +707,7 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async load(event) {
+    this.importer.invalidate();
     if (
       this.dirty &&
       !(await this.dialog.yesNoConfirm({
@@ -736,6 +737,7 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   resetNewDraft() {
+    this.importer.invalidate();
     this.historyGeneration++;
     this.record = null;
     this.references = {};
@@ -755,6 +757,7 @@ export default class CollectionNavigatorEditor extends Component {
     if (this.busy) {
       return;
     }
+    this.importer.invalidate();
     if (
       this.dirty &&
       !(await this.dialog.yesNoConfirm({
@@ -780,6 +783,7 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   accept(data) {
+    this.importer.invalidate();
     this.historyGeneration++;
     this.savedCatalog = catalogWithRecord(this.catalog, data);
     this.record = data;
@@ -872,20 +876,13 @@ export default class CollectionNavigatorEditor extends Component {
   @action
   async importFile(event) {
     const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    try {
-      if (file.size > LIMITS.bytes + 65536) {
-        throw new Error("Import exceeds the file-size limit.");
-      }
-      const document = importDocument(await file.text(), this.record?.id);
-      const summary = changeSummary(this.draft, document);
-      if (
-        await this.dialog.yesNoConfirm({
+    event.target.value = "";
+    await this.importer.run(file, {
+      confirm: (summary) =>
+        this.dialog.yesNoConfirm({
           message: `Replace this DRAFT with the import and discard any unfinished item changes? ${summary.added} added · ${summary.removed} removed · ${summary.changed} changed. Nothing is published until Save.`,
-        })
-      ) {
+        }),
+      apply: (document) => {
         this.setDraft(document);
         this.resetPicker();
         this.moveUndo = null;
@@ -896,11 +893,9 @@ export default class CollectionNavigatorEditor extends Component {
         this.parent = "";
         this.message =
           "Imported into draft. Review the outline and preview before saving. Missing topic references are checked by the server on Save.";
-      }
-    } catch (e) {
-      this.error = e.message;
-    }
-    event.target.value = "";
+      },
+      onError: (error) => (this.error = error.message),
+    });
   }
 
   @action

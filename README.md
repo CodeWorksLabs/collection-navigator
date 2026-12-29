@@ -15,8 +15,8 @@ The verified release target is **Discourse v2026.12.0** (`91846bed`). Other
 Discourse release lines are not qualified by the current results.
 The native request suite contains **15 examples**. All 15 passed for candidate
 `fa1b673` on the recorded Discourse 2026.10.0-latest lab build (`acf8e701`).
-The corrected candidate passed **57 local Node tests** and **9 Ruby schema tests**
-(19 assertions). On December 28, 2026, all **15 native request examples** also
+The December 28 correction snapshot passed **57 local Node tests** and **9 Ruby
+schema tests** (19 assertions). On December 28, 2026, all **15 native request examples** also
 passed on Discourse **v2026.12.0** (`91846bed`), with no failures or rerun. That
 request-suite result does not establish complete browser, lifecycle or other-
 version compatibility. Historical live browser
@@ -27,6 +27,13 @@ collection context, separate anonymous and signed-in choices across reload/login
 and ordinary topic/sidebar fallback while disabled, followed by restoration of the
 original enabled setting. A real browser-exported JSON file was saved and validated;
 the browser download-event API did not provide a completion receipt.
+
+The December 29 import-lifetime correction passed **66 local Node tests**, including
+nine new asynchronous import regression cases. Those checks cover Cancel,
+collection/draft changes, disposal, competing reads and delayed confirmation while
+preserving validation and import identities. They exercise the production import
+coordinator in the existing Node runner, not a new live-browser or native test run.
+The earlier native/browser/lifecycle observations predate that correction.
 
 These observations do not establish compatibility with other Core versions or
 production readiness. Native phone/touch, assistive technology and live browser

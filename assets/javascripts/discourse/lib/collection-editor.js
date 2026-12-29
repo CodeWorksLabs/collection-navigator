@@ -1,4 +1,66 @@
-import { LIMITS } from "./collection-validation.js";
+import { importDocument, LIMITS } from "./collection-validation.js";
+
+export class DraftImporter {
+  generation = 0;
+
+  constructor(editor) {
+    this.editor = editor;
+  }
+
+  invalidate() {
+    this.generation++;
+  }
+
+  dispose() {
+    this.invalidate();
+    this.editor = null;
+  }
+
+  async run(file, { confirm, apply, onError }) {
+    const generation = ++this.generation;
+    const editor = this.editor;
+    if (!editor) {
+      return false;
+    }
+    const record = editor.record;
+    const draft = editor.draft;
+    const isCurrent = () =>
+      this.editor === editor &&
+      generation === this.generation &&
+      !editor.isDestroying &&
+      !editor.isDestroyed &&
+      !editor.busy &&
+      editor.record === record &&
+      editor.draft === draft;
+    let document;
+    try {
+      if (!file || !isCurrent()) {
+        return false;
+      }
+      if (file.size > LIMITS.bytes + 65536) {
+        throw new Error("Import exceeds the file-size limit.");
+      }
+      const text = await file.text();
+      if (!isCurrent()) {
+        return false;
+      }
+      document = importDocument(text, record?.id);
+      if (!(await confirm(changeSummary(draft, document)))) {
+        return false;
+      }
+    } catch (error) {
+      if (isCurrent()) {
+        onError(error);
+      }
+      return false;
+    }
+    if (!isCurrent()) {
+      return false;
+    }
+    apply(document);
+    return true;
+  }
+}
 
 export function freshDocument() {
   return {

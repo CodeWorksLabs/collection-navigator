@@ -7,6 +7,12 @@ release. Back up the forum and export collections before installing or updating.
 
 ### Release-candidate preparation corrections
 
+- Bind file imports to the current collection, draft and latest file selection.
+  Discard stale reads/confirmations after Cancel, replacement, collection changes
+  or leaving the editor; retain import validation and identity semantics.
+- Add nine asynchronous import regressions in the existing Node runner; all66
+  local tests pass. No new native or browser campaign was run for this correction.
+
 - Keep imported entries visible when a root parent is omitted, including draft
   preview, moves and Undo, without adding fields to the imported document.
 - Preserve sparse sibling order when adding items or batches; align the server
@@ -18,7 +24,7 @@ release. Back up the forum and export collections before installing or updating.
   result with an unrelated error.
 - Show batch-addition feedback beside Add selected to draft, with a visible
   status treatment and the existing destination/count/unsaved-state wording.
-- Add focused regressions in the existing runners. Local results: 57 Node tests
+- Add focused regressions in the existing runners. December28 results: 57 Node tests
   and 9 Ruby schema tests (19 assertions), all passing. The existing 15 native
   request examples also passed on Discourse v2026.12.0 (`91846bed`) on December 28,
   2026, with no failures or rerun. Browser/lifecycle and other-version coverage
