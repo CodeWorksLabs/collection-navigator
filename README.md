@@ -71,9 +71,13 @@ Cancel and Undo, expansion choices, imports and saved-version recovery.
 **0.1.0-rc.1 is a prerelease for evaluation and feedback**, not a stable release.
 
 Our compatibility goal follows Discourse's supported monthly releases and active
-ESR lines. Recorded Discourse testing covers **v2026.12.0**; RC1 still needs
-verification on older supported releases and ESR. These are testing gaps, not
-confirmed incompatibilities.
+ESR lines. RC1 passed the existing native request and schema tests, plus focused
+editor, Cancel and reader-navigation checks, on **v2026.11.1** (Ruby 4.0.7) and
+**v2026.7.8 ESR** (Ruby 3.4.10). Earlier recorded checks also cover
+**v2026.12.0**, with the candidate differences described in the testing record.
+
+These are scoped development-lab results, not a guarantee for every release,
+feature or production installation.
 
 See the [testing and compatibility record](TESTING.md) for exact tested builds,
 later changes and remaining limits. Ruby version alone is not a Discourse
