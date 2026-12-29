@@ -20,7 +20,7 @@ Initial safety bounds are 4 MiB per document, 10,000 items, 64 levels and 500
 Unicode characters per label. These are explicit payload/tree-processing guards,
 not benchmarked performance claims or inherited Documentation plugin limits.
 Oversized/unsupported input is rejected, never silently truncated. The documented
-Repeal baseline (307 sections, approximately 75 groups) fits these bounds and was
+Repeal OBBBA baseline (307 sections, approximately 75 groups) fits these bounds and was
 exercised in the installed lab, including a narrow viewport. The safety maxima and
 other datasets have not been performance-qualified; a narrow viewport is not a
 native-phone test.
