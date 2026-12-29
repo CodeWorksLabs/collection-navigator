@@ -73,10 +73,11 @@ plugin clone list of your web-container configuration:
 git clone --branch v0.1.0-rc.1 --depth 1 https://github.com/CodeWorksLabs/collection-navigator.git
 ```
 
-Rebuild the web container using your installation's normal procedure. The first
-installation applies the included migration, creating two plugin-owned tables;
-it does not require rebuilding a separate data container. Verify the installation
-and retain a recovery backup before publishing navigation to readers.
+Rebuild the web container using your installation's normal procedure. Installation
+automatically creates the plugin's database tables for collections and their saved
+versions. It does not move or change existing topics, categories or permissions.
+You do not need to rebuild a separate data container. Verify the installation and
+retain a recovery backup before publishing navigation to readers.
 
 Once an installed build is qualified:
 
