@@ -20,6 +20,23 @@ module CollectionNavigator
     def show
       render json: detail(Collection.find(params[:id]))
     end
+    def working_drafts
+      render json: { drafts: WorkingDraftStore.list(current_user) }
+    end
+    def working_draft
+      render json: WorkingDraftStore.read(current_user, params[:id])
+    end
+    def save_working_draft
+      raise Schema::Invalid, "Working draft request exceeds the navigation limit" if request.raw_post.bytesize > WorkingDraftStore::MAX_BYTES + 65_536
+      value = params.require(:payload)
+      value = value.to_unsafe_h if value.respond_to?(:to_unsafe_h)
+      entry = WorkingDraftStore.write!(actor: current_user, id: params[:id], expected_revision: params[:expected_revision], payload: value)
+      render json: WorkingDraftStore.metadata(entry)
+    end
+    def discard_working_draft
+      WorkingDraftStore.discard!(actor: current_user, id: params[:id], expected_revision: params[:expected_revision])
+      render json: { discarded: true }
+    end
     def preview
       document = Schema.validate!(input_document)
       references = references_for(document)

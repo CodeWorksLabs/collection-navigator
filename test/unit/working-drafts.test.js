@@ -1,0 +1,302 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { freshDocument } from "../../assets/javascripts/discourse/lib/collection-editor.js";
+import {
+  captureWorkingDraft,
+  recoveredWorkingState,
+  WorkingDraftSession,
+} from "../../assets/javascripts/discourse/lib/working-drafts.js";
+
+function editor() {
+  return {
+    record: { id: "collection", revision: 4 },
+    draft: freshDocument(),
+    itemEdit: null,
+    moveUndo: null,
+    moveMessage: "",
+    selected: [],
+    parent: "",
+    newLabel: "New group",
+    find: "",
+    topicQuery: "",
+    pickerCategoryIds: [],
+    pickerQuery: "",
+    pickerSelected: [],
+  };
+}
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+function fixture(overrides = {}) {
+  const timers = new Map();
+  let timer = 0;
+  const writes = [];
+  const removals = [];
+  const statuses = [];
+  const session = new WorkingDraftSession({
+    id: "working-id",
+    delay: 700,
+    schedule: (fn) => {
+      timers.set(++timer, fn);
+      return timer;
+    },
+    unschedule: (id) => timers.delete(id),
+    write: async (id, payload, revision) => {
+      writes.push({ id, payload, revision });
+      return { id, revision: revision + 1 };
+    },
+    remove: async (id, revision) => removals.push({ id, revision }),
+    onStatus: (status, error) => statuses.push({ status, error }),
+    ...overrides,
+  });
+  return { session, writes, removals, statuses, timers };
+}
+const payload = (name) => {
+  const e = editor();
+  e.draft.name = name;
+  return captureWorkingDraft(e);
+};
+
+test("working draft captures existing/new work, unfinished panels, picker selection and Undo independently", () => {
+  const e = editor();
+  e.itemEdit = {
+    isNew: true,
+    node: { id: "branch", kind: "group", label: "Unfinished" },
+  };
+  e.moveUndo = { selected: ["branch"] };
+  e.pickerSelected = [{ id: 42, title: "Selected topic" }];
+  const saved = captureWorkingDraft(e);
+  e.draft.name = "Later";
+  e.itemEdit.node.label = "Later panel";
+  assert.equal(saved.state.document.name, "New collection");
+  assert.equal(saved.state.itemEdit.node.label, "Unfinished");
+  assert.equal(saved.collection_id, "collection");
+  assert.equal(saved.base_revision, 4);
+  assert.deepEqual(recoveredWorkingState(saved), saved.state);
+  const recovered = recoveredWorkingState(saved);
+  recovered.document.name = "Separate copy";
+  assert.equal(saved.state.document.name, "New collection");
+  e.record = null;
+  assert.equal(captureWorkingDraft(e).collection_id, null);
+  assert.equal(captureWorkingDraft(e).base_revision, null);
+});
+
+test("manual Save draft flushes the autosave queue without publishing a collection", async () => {
+  const f = fixture();
+  f.session.changed(payload("Unsaved navigation"));
+  assert.equal(f.session.safe, false);
+  assert.equal(f.timers.size, 1);
+  await f.session.flush();
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].revision, 0);
+  assert.equal(f.writes[0].payload.state.document.name, "Unsaved navigation");
+  assert.equal(f.session.safe, true);
+  await f.session.flush();
+  assert.equal(f.writes.length, 1);
+});
+
+test("leave-screen safety compares the actual current state, not only an older queued snapshot", async () => {
+  const f = fixture();
+  const saved = payload("Saved text");
+  f.session.changed(saved);
+  await f.session.flush();
+  assert.equal(f.session.matches(saved), true);
+  assert.equal(f.session.matches(payload("A change not yet queued")), false);
+  assert.equal(f.session.matches({ ...saved, base_revision: 5 }), false);
+});
+
+test("autosave coalesces typing and only persists the latest queued snapshot", async () => {
+  const f = fixture();
+  f.session.changed(payload("One"));
+  f.session.changed(payload("Two"));
+  assert.equal(f.timers.size, 1);
+  [...f.timers.values()][0]();
+  await f.session.flush();
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].payload.state.document.name, "Two");
+});
+
+test("typing during a pending response serializes a newer write and never reports stale text as saved", async () => {
+  const first = deferred();
+  const second = deferred();
+  const writes = [];
+  const f = fixture({
+    write: (id, p, revision) => {
+      writes.push({ p, revision });
+      return writes.length === 1 ? first.promise : second.promise;
+    },
+  });
+  f.session.changed(payload("One"));
+  const flushing = f.session.flush();
+  f.session.changed(payload("Two"));
+  first.resolve({ id: "working-id", revision: 1 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    writes.map((w) => w.revision),
+    [0, 1]
+  );
+  assert.equal(f.session.safe, false);
+  assert.equal(
+    f.statuses.some((s) => s.status === "saved"),
+    false
+  );
+  second.resolve({ id: "working-id", revision: 2 });
+  await flushing;
+  assert.equal(f.session.safe, true);
+  assert.equal(writes[1].p.state.document.name, "Two");
+});
+
+test("parallel manual saves do not issue competing revisions", async () => {
+  const pending = deferred();
+  let writes = 0;
+  const f = fixture({
+    write: () => {
+      writes++;
+      return pending.promise;
+    },
+  });
+  f.session.changed(payload("One"));
+  const a = f.session.flush();
+  const b = f.session.flush();
+  pending.resolve({ id: "working-id", revision: 1 });
+  await Promise.all([a, b]);
+  assert.equal(writes, 1);
+  assert.equal(f.session.revision, 1);
+});
+
+test("discard cancels queued autosave and delayed callbacks cannot recreate a draft", async () => {
+  const f = fixture();
+  f.session.changed(payload("Discard"));
+  const late = [...f.timers.values()][0];
+  await f.session.discard();
+  late();
+  await f.session.flush();
+  assert.equal(f.writes.length, 0);
+  assert.deepEqual(f.removals, [{ id: "working-id", revision: 0 }]);
+  assert.equal(f.session.disposed, true);
+});
+
+test("discard waits for the actual in-flight revision and suppresses a newer queued save", async () => {
+  const pending = deferred();
+  let writes = 0;
+  const f = fixture({
+    write: () => {
+      writes++;
+      return pending.promise;
+    },
+  });
+  f.session.changed(payload("One"));
+  const flushing = f.session.flush();
+  f.session.changed(payload("Two"));
+  const discarding = f.session.discard();
+  pending.resolve({ id: "working-id", revision: 1 });
+  await Promise.all([flushing, discarding]);
+  assert.equal(writes, 1);
+  assert.deepEqual(f.removals, [{ id: "working-id", revision: 1 }]);
+});
+
+test("save failure retains pending data, reports unsafe state and can be retried explicitly", async () => {
+  let attempts = 0;
+  const f = fixture({
+    write: async (id, p, revision) => {
+      if (++attempts === 1) {
+        throw new Error("offline");
+      }
+      return { id, revision: revision + 1 };
+    },
+  });
+  f.session.changed(payload("Keep my work"));
+  await assert.rejects(f.session.flush(), /offline/);
+  assert.equal(f.session.safe, false);
+  assert.equal(f.session.pending.payload.state.document.name, "Keep my work");
+  assert.equal(f.statuses.at(-1).status, "error");
+  assert.equal(attempts, 1);
+  await f.session.flush();
+  assert.equal(f.session.safe, true);
+});
+
+test("unexpected responses and revision conflicts never claim durable success or delete work", async () => {
+  const f = fixture({ write: async () => ({ id: "other", revision: 99 }) });
+  f.session.changed(payload("Keep"));
+  await assert.rejects(f.session.flush(), /Unexpected/);
+  assert.equal(f.session.revision, 0);
+  assert.equal(f.session.safe, false);
+  assert.equal(f.removals.length, 0);
+  const g = fixture({
+    revision: 2,
+    write: async () => {
+      throw new Error("conflict");
+    },
+  });
+  g.session.seed(payload("Stored"));
+  g.session.changed(payload("Local edits"));
+  await assert.rejects(g.session.flush(), /conflict/);
+  assert.equal(g.session.revision, 2);
+  assert.equal(g.session.pending.payload.state.document.name, "Local edits");
+});
+
+test("failed discard retains the editor and propagates the error instead of claiming cancellation", async () => {
+  const f = fixture({
+    remove: async () => {
+      throw new Error("conflict");
+    },
+  });
+  f.session.seed(payload("Stored"));
+  await assert.rejects(f.session.discard(), /conflict/);
+  assert.equal(f.session.disposed, false);
+  assert.equal(f.session.removing, false);
+  assert.equal(f.session.pending.payload.state.document.name, "Stored");
+});
+
+test("resumed base revision and incomplete field values survive without publishing or rebasing", () => {
+  const e = editor();
+  e.draft.name = "";
+  const saved = captureWorkingDraft(e);
+  const f = fixture({ revision: 8 });
+  f.session.seed(saved);
+  assert.equal(f.session.safe, true);
+  assert.equal(f.session.revision, 8);
+  assert.equal(f.session.pending.payload.base_revision, 4);
+  assert.equal(recoveredWorkingState(saved).document.name, "");
+});
+
+test("oversized and unknown/corrupt recovery data cannot be misreported as saved or applied", async () => {
+  const f = fixture();
+  f.session.seed(payload("Previously stored"));
+  assert.throws(
+    () => f.session.changed(payload("x".repeat(5 * 1024 * 1024))),
+    /too large/
+  );
+  await f.session.flush();
+  assert.equal(f.session.safe, false);
+  assert.equal(f.writes.length, 0);
+  for (const change of [
+    { format: 999 },
+    { state: { document: null } },
+    { state: { document: { nodes: [null] } } },
+  ]) {
+    assert.throws(
+      () => recoveredWorkingState({ ...payload("A"), ...change }),
+      /cannot be recovered/
+    );
+  }
+});
+
+test("disposing a former editor cancels its timer and does not affect another draft session", async () => {
+  const old = fixture();
+  const current = fixture();
+  old.session.changed(payload("Old"));
+  old.session.dispose();
+  await old.session.flush();
+  current.session.changed(payload("Current"));
+  await current.session.flush();
+  assert.equal(old.writes.length, 0);
+  assert.equal(current.writes.length, 1);
+});

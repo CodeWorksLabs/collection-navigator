@@ -17,5 +17,6 @@ end
 # Controllers may be eager loaded before Discourse's after_initialize callbacks.
 require_relative "lib/collection_navigator/schema"
 require_relative "lib/collection_navigator/store"
+require_relative "lib/collection_navigator/working_draft_store"
 require_relative "lib/collection_navigator/presenter"
 require_relative "lib/collection_navigator/engine"

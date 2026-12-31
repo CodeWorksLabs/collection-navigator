@@ -30,6 +30,11 @@ import {
 } from "../lib/collection-editor";
 import { CollectionView } from "../lib/collection-navigation";
 import { validateDocument } from "../lib/collection-validation";
+import {
+  captureWorkingDraft,
+  recoveredWorkingState,
+  WorkingDraftSession,
+} from "../lib/working-drafts";
 
 export default class CollectionNavigatorEditor extends Component {
   @service router;
@@ -70,6 +75,12 @@ export default class CollectionNavigatorEditor extends Component {
   @tracked showPickerCategories = false;
   @tracked showPickedTopics = false;
   @tracked showSingleLookup = false;
+  @tracked workingDrafts = [];
+  @tracked workingStatus = "";
+  @tracked workingError = "";
+  workingSession = null;
+  workingPaused = false;
+  workingListGeneration = 0;
   lookupGeneration = 0;
   pickerGeneration = 0;
   historyGeneration = 0;
@@ -80,11 +91,14 @@ export default class CollectionNavigatorEditor extends Component {
     super(...arguments);
     window.addEventListener("beforeunload", this.beforeUnload);
     this.router.on("routeWillChange", this.routeWillChange);
+    this.startWorkingSession();
+    this.refreshWorkingDrafts();
   }
 
   willDestroy() {
     super.willDestroy(...arguments);
     this.importer.dispose();
+    this.workingSession?.dispose();
     this.lookupGeneration++;
     this.pickerGeneration++;
     this.historyGeneration++;
@@ -114,7 +128,10 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   beforeUnload(event) {
-    if (this.dirty) {
+    if (
+      (this.dirty || this.workingSession?.pending) &&
+      !this.workingSession?.matches(captureWorkingDraft(this))
+    ) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -122,18 +139,269 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async routeWillChange(transition) {
-    if (transition.isAborted || !this.dirty || this.allowExit) {
+    if (
+      transition.isAborted ||
+      this.allowExit ||
+      (!this.dirty && !this.workingSession?.pending)
+    ) {
       return;
     }
     transition.abort();
-    if (
-      await this.dialog.yesNoConfirm({
-        message:
-          "Leave without saving this collection? Export your draft first if you need to keep it.",
-      })
-    ) {
+    try {
+      await this.saveWorkingDraft();
       this.allowExit = true;
       transition.retry();
+    } catch {
+      // Stay on the editor if the server has not acknowledged durable recovery.
+      this.workingError =
+        "Your working draft could not be saved. Keep this tab open and try Save draft again before leaving.";
+    }
+  }
+
+  startWorkingSession(entry, payload) {
+    this.workingSession?.dispose();
+    const session = new WorkingDraftSession({
+      id: entry?.id || crypto.randomUUID(),
+      revision: entry?.revision || 0,
+      write: (id, state, revision) =>
+        ajax(`/collection-navigator/admin/working-drafts/${id}.json`, {
+          type: "PUT",
+          contentType: "application/json",
+          data: JSON.stringify({ payload: state, expected_revision: revision }),
+        }),
+      remove: (id, revision) =>
+        ajax(`/collection-navigator/admin/working-drafts/${id}.json`, {
+          type: "DELETE",
+          contentType: "application/json",
+          data: JSON.stringify({ expected_revision: revision }),
+        }),
+      onStatus: (status, error, saved) => {
+        if (
+          this.isDestroying ||
+          this.isDestroyed ||
+          this.workingSession !== session
+        ) {
+          return;
+        }
+        this.workingStatus = status;
+        this.workingError = error
+          ? "Working draft not saved. Keep this tab open. Check your connection or reload the draft list if another tab changed it, then try Save draft."
+          : "";
+        if (saved) {
+          this.workingListGeneration++;
+          this.workingDrafts = [
+            saved,
+            ...this.workingDrafts.filter((draft) => draft.id !== saved.id),
+          ];
+        }
+      },
+    });
+    this.workingSession = session;
+    if (payload) {
+      session.seed(payload);
+    }
+    this.workingStatus = payload ? "saved" : "";
+    this.workingError = "";
+  }
+
+  get workingStatusText() {
+    if (this.workingStatus === "saved") {
+      return "Draft saved. Collection not changed.";
+    }
+    if (this.workingStatus === "saving") {
+      return "Saving draft…";
+    }
+    if (this.workingStatus === "pending") {
+      return "Draft changes waiting to save…";
+    }
+    return "Working drafts are private to your account. Save collection applies navigation changes separately.";
+  }
+
+  workingChanged() {
+    if (
+      !this.workingPaused &&
+      !this.busy &&
+      !this.isDestroying &&
+      !this.isDestroyed
+    ) {
+      try {
+        this.workingSession?.changed(captureWorkingDraft(this));
+      } catch {
+        /* Error status is retained. */
+      }
+    }
+  }
+
+  async refreshWorkingDrafts() {
+    const generation = ++this.workingListGeneration;
+    try {
+      const result = await ajax(
+        "/collection-navigator/admin/working-drafts.json"
+      );
+      if (
+        !this.isDestroying &&
+        !this.isDestroyed &&
+        generation === this.workingListGeneration
+      ) {
+        this.workingDrafts = result.drafts;
+      }
+    } catch {
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.workingError =
+          "Could not load saved working drafts. They have not been discarded.";
+      }
+    }
+  }
+
+  @action
+  async saveWorkingDraft() {
+    this.workingSession.changed(captureWorkingDraft(this));
+    await this.workingSession.flush();
+  }
+
+  @action
+  async saveWorkingDraftButton() {
+    try {
+      await this.saveWorkingDraft();
+    } catch {
+      /* Status already explains the failure. */
+    }
+  }
+
+  @action
+  async copyWorkingDraft() {
+    if (
+      this.busy ||
+      !(await this.dialog.yesNoConfirm({
+        message:
+          "Save this tab’s unfinished work as a separate private working draft? The existing working draft and saved collection will not be replaced.",
+      }))
+    ) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const payload = captureWorkingDraft(this);
+      try {
+        await this.workingSession.inFlight;
+      } catch {
+        /* Preserve this tab as a new identity instead. */
+      }
+      this.startWorkingSession();
+      this.workingSession.changed(payload);
+      await this.workingSession.flush();
+      this.message =
+        "Saved a separate working draft. Existing drafts and the saved collection are unchanged.";
+    } catch {
+      /* The save status retains the failure; never replace another draft. */
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.busy = false;
+      }
+    }
+  }
+
+  @action
+  async reloadWorkingDrafts() {
+    await this.refreshWorkingDrafts();
+  }
+
+  @action
+  async resumeWorkingDraft(entry) {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    try {
+      if (this.dirty || this.workingSession?.pending) {
+        await this.saveWorkingDraft();
+      }
+      const saved = await ajax(
+        `/collection-navigator/admin/working-drafts/${entry.id}.json`
+      );
+      if (this.isDestroying || this.isDestroyed) {
+        return;
+      }
+      const state = recoveredWorkingState(saved.payload);
+      let record = null;
+      let conflict = false;
+      if (saved.payload.collection_id) {
+        record = await ajax(
+          `/collection-navigator/admin/collections/${saved.payload.collection_id}.json`
+        );
+        if (this.isDestroying || this.isDestroyed) {
+          return;
+        }
+        conflict = record.revision !== saved.payload.base_revision;
+        // Keep the original base: Save collection must still reject stale edits.
+        record = { ...record, revision: saved.payload.base_revision };
+      }
+      this.workingPaused = true;
+      if (record) {
+        this.accept(record);
+      } else {
+        this.resetNewDraft();
+      }
+      this.importer.invalidate();
+      this.draft = state.document;
+      Object.entries(state).forEach(([key, value]) => {
+        if (key !== "document") {
+          this[key] = value;
+        }
+      });
+      this.preview = null;
+      this.startWorkingSession(saved, captureWorkingDraft(this));
+      this.message = conflict
+        ? "Working draft recovered, but the saved collection has changed. Save collection will refuse a stale overwrite; export your draft and reload to merge."
+        : "Working draft recovered, including unfinished item edits. No collection was saved.";
+    } catch (error) {
+      popupAjaxError(error);
+    } finally {
+      this.workingPaused = false;
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.busy = false;
+      }
+    }
+  }
+
+  @action
+  async discardSavedDraft(entry) {
+    if (this.busy) {
+      return;
+    }
+    if (entry.id === this.workingSession.id) {
+      return this.cancelCollection();
+    }
+    if (
+      !(await this.dialog.yesNoConfirm({
+        message:
+          "Discard this saved working draft? The saved collection and topics will not change.",
+      }))
+    ) {
+      return;
+    }
+    this.busy = true;
+    try {
+      await ajax(
+        `/collection-navigator/admin/working-drafts/${entry.id}.json`,
+        {
+          type: "DELETE",
+          contentType: "application/json",
+          data: JSON.stringify({ expected_revision: entry.revision }),
+        }
+      );
+      this.workingDrafts = this.workingDrafts.filter(
+        (draft) => draft.id !== entry.id
+      );
+      this.workingListGeneration++;
+      this.message =
+        "Working draft discarded. The saved collection is unchanged.";
+    } catch (error) {
+      popupAjaxError(error);
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.busy = false;
+      }
     }
   }
 
@@ -307,12 +575,14 @@ export default class CollectionNavigatorEditor extends Component {
     }
     this.pickerCategoryIds = [...ids];
     this.invalidatePickerResults();
+    this.workingChanged();
   }
 
   @action
   pickerSearch(event) {
     this.pickerQuery = event.target.value;
     this.invalidatePickerResults();
+    this.workingChanged();
   }
 
   @action
@@ -369,6 +639,7 @@ export default class CollectionNavigatorEditor extends Component {
         (item) => item.id !== topic.id
       );
     }
+    this.workingChanged();
   }
 
   @action
@@ -380,6 +651,7 @@ export default class CollectionNavigatorEditor extends Component {
       .filter((topic) => !topic.inCollection)
       .forEach((topic) => selected.set(topic.id, topic));
     this.pickerSelected = [...selected.values()];
+    this.workingChanged();
   }
 
   @action
@@ -387,6 +659,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.pickerSelected = this.pickerSelected.filter(
       (topic) => topic.id !== id
     );
+    this.workingChanged();
   }
 
   @action
@@ -394,6 +667,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.pickerSelected = [];
     this.pickerMessage =
       "Selection cleared. The collection draft is unchanged.";
+    this.workingChanged();
   }
 
   @action
@@ -416,6 +690,7 @@ export default class CollectionNavigatorEditor extends Component {
       this.pickerSelected = [];
       this.pickerError = "";
       this.pickerMessage = `Added ${result.added.length} topics to ${this.batchDestination}. Skipped ${result.skipped.length} already in the collection. Draft only — not saved until Save collection.`;
+      this.workingChanged();
     } catch (e) {
       this.pickerError = e.message;
     }
@@ -445,6 +720,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.message = "";
     this.moveError = "";
     this.error = "";
+    this.workingChanged();
   }
 
   @action
@@ -494,6 +770,7 @@ export default class CollectionNavigatorEditor extends Component {
     if (key === "newLabel") {
       this.newLabel = value;
     }
+    this.workingChanged();
   }
 
   @action
@@ -505,6 +782,7 @@ export default class CollectionNavigatorEditor extends Component {
       ids.delete(id);
     }
     this.selected = [...ids];
+    this.workingChanged();
   }
 
   async canReplaceItemEditor() {
@@ -525,6 +803,7 @@ export default class CollectionNavigatorEditor extends Component {
     try {
       this.itemEdit = beginItemEdit(this.draft, id);
       this.itemError = "";
+      this.workingChanged();
     } catch (e) {
       this.error = e.message;
     }
@@ -547,6 +826,7 @@ export default class CollectionNavigatorEditor extends Component {
       node: { ...this.editing, [key]: value },
     };
     this.itemError = "";
+    this.workingChanged();
   }
 
   @action
@@ -561,6 +841,7 @@ export default class CollectionNavigatorEditor extends Component {
         parent: this.parent || null,
       });
       this.itemError = "";
+      this.workingChanged();
     } catch (e) {
       this.error = e.message;
     }
@@ -581,6 +862,7 @@ export default class CollectionNavigatorEditor extends Component {
         reference: topic,
       };
       this.itemError = "";
+      this.workingChanged();
     } catch (e) {
       this.error = e.message;
       this.find = String(topic.id);
@@ -603,6 +885,7 @@ export default class CollectionNavigatorEditor extends Component {
       }
       this.itemEdit = null;
       this.itemError = "";
+      this.workingChanged();
     } catch (e) {
       this.itemError = e.message;
     }
@@ -613,6 +896,7 @@ export default class CollectionNavigatorEditor extends Component {
     this.itemEdit = null;
     this.itemError = "";
     this.message = "Item changes cancelled. The collection draft is unchanged.";
+    this.workingChanged();
   }
 
   @action
@@ -651,6 +935,7 @@ export default class CollectionNavigatorEditor extends Component {
       this.setDraft(result.document);
       this.moveMessage = result.message;
       this.moveUndo = result.undo;
+      this.workingChanged();
     } catch (e) {
       this.moveError = e.message;
     }
@@ -662,6 +947,7 @@ export default class CollectionNavigatorEditor extends Component {
       this.setDraft(undoMove(this.draft, this.moveUndo));
       this.moveUndo = null;
       this.moveMessage = "Move undone. Other unsaved changes were kept.";
+      this.workingChanged();
     } catch (e) {
       this.moveError = e.message;
     }
@@ -703,33 +989,32 @@ export default class CollectionNavigatorEditor extends Component {
       this.itemEdit = null;
       this.itemError = "";
     }
+    this.workingChanged();
   }
 
   @action
   async load(event) {
     this.importer.invalidate();
-    if (
-      this.dirty &&
-      !(await this.dialog.yesNoConfirm({
-        message: "Discard unsaved collection edits?",
-      }))
-    ) {
-      event.target.value = this.record?.id || "";
+    if (this.busy) {
       return;
     }
     const id = event.target.value;
-    this.historyGeneration++;
-    this.versions = [];
-    if (!id) {
-      this.resetNewDraft();
-      return;
-    }
     this.busy = true;
     try {
+      if (this.dirty || this.workingSession?.pending) {
+        await this.saveWorkingDraft();
+      }
+      this.historyGeneration++;
+      this.versions = [];
+      if (!id) {
+        this.resetNewDraft();
+        return;
+      }
       this.accept(
         await ajax(`/collection-navigator/admin/collections/${id}.json`)
       );
     } catch (e) {
+      event.target.value = this.record?.id || "";
       popupAjaxError(e);
     } finally {
       this.busy = false;
@@ -737,6 +1022,8 @@ export default class CollectionNavigatorEditor extends Component {
   }
 
   resetNewDraft() {
+    const paused = this.workingPaused;
+    this.workingPaused = true;
     this.importer.invalidate();
     this.historyGeneration++;
     this.record = null;
@@ -750,6 +1037,8 @@ export default class CollectionNavigatorEditor extends Component {
     this.parent = "";
     this.versions = [];
     this.resetPicker();
+    this.startWorkingSession();
+    this.workingPaused = paused;
   }
 
   @action
@@ -759,12 +1048,27 @@ export default class CollectionNavigatorEditor extends Component {
     }
     this.importer.invalidate();
     if (
-      this.dirty &&
+      (this.dirty || this.workingSession.revision > 0) &&
       !(await this.dialog.yesNoConfirm({
         message:
-          "Discard all unsaved collection changes, including unfinished item edits?",
+          "Discard this working draft, including saved draft copies and unfinished item edits? The saved collection will not change.",
       }))
     ) {
+      return;
+    }
+    this.busy = true;
+    try {
+      const session = this.workingSession;
+      if (session.pending || session.revision) {
+        await session.discard();
+      }
+      this.workingDrafts = this.workingDrafts.filter(
+        (draft) => draft.id !== session.id
+      );
+      this.workingListGeneration++;
+    } catch (error) {
+      popupAjaxError(error);
+      this.busy = false;
       return;
     }
     this.lookupGeneration++;
@@ -780,9 +1084,12 @@ export default class CollectionNavigatorEditor extends Component {
     this.topicQuery = "";
     this.results = [];
     this.newLabel = "New group";
+    this.busy = false;
   }
 
   accept(data) {
+    const paused = this.workingPaused;
+    this.workingPaused = true;
     this.importer.invalidate();
     this.historyGeneration++;
     this.savedCatalog = catalogWithRecord(this.catalog, data);
@@ -800,6 +1107,8 @@ export default class CollectionNavigatorEditor extends Component {
     this.moveUndo = null;
     this.moveError = "";
     this.resetPicker();
+    this.startWorkingSession();
+    this.workingPaused = paused;
   }
 
   @action
@@ -827,6 +1136,8 @@ export default class CollectionNavigatorEditor extends Component {
     }
     this.busy = true;
     try {
+      const working = this.workingSession;
+      await this.saveWorkingDraft();
       const id = this.record?.id;
       const data = await ajax(
         `/collection-navigator/admin/collections${id ? `/${id}` : ""}.json`,
@@ -839,8 +1150,24 @@ export default class CollectionNavigatorEditor extends Component {
           }),
         }
       );
+      let cleaned = false;
+      try {
+        await working.discard();
+        cleaned = true;
+      } catch {
+        /* The collection save already succeeded. */
+      }
       this.accept(data);
+      if (cleaned) {
+        this.workingDrafts = this.workingDrafts.filter(
+          (draft) => draft.id !== working.id
+        );
+      }
       this.message = `Saved revision ${data.revision}.`;
+      if (!cleaned) {
+        this.workingError =
+          "Collection saved, but its working draft could not be removed. Reload the draft list and discard the old draft explicitly.";
+      }
     } catch (e) {
       popupAjaxError(e);
     } finally {
@@ -893,6 +1220,7 @@ export default class CollectionNavigatorEditor extends Component {
         this.parent = "";
         this.message =
           "Imported into draft. Review the outline and preview before saving. Missing topic references are checked by the server on Save.";
+        this.workingChanged();
       },
       onError: (error) => (this.error = error.message),
     });
@@ -979,7 +1307,7 @@ export default class CollectionNavigatorEditor extends Component {
     if (
       this.busy ||
       !(await this.dialog.yesNoConfirm({
-        message: `Restore saved revision ${version.revision} of “${record.document.name}” as a new revision? Unsaved edits will be replaced. Export your draft first if needed.`,
+        message: `Restore saved revision ${version.revision} of “${record.document.name}” as a new revision? Your unfinished work will be kept as a separate working draft.`,
       }))
     ) {
       return;
@@ -989,6 +1317,9 @@ export default class CollectionNavigatorEditor extends Component {
     }
     this.busy = true;
     try {
+      if (this.dirty || this.workingSession?.pending) {
+        await this.saveWorkingDraft();
+      }
       this.accept(
         await ajax(
           `/collection-navigator/admin/collections/${record.id}/restore/${version.revision}.json`,
@@ -1020,6 +1351,43 @@ export default class CollectionNavigatorEditor extends Component {
               {{c.revision}}</option>{{/each}}</select></label>
       <p class="cn-field-help">Choose an existing collection to edit, or create
         a new unpublished collection.</p>
+      <section class="cn-working-drafts" aria-label="Working drafts">
+        <h2>Working drafts</h2>
+        <p>Autosaved privately to your account on this forum. Resume a draft
+          after returning or updating the plugin. Nothing is applied until Save
+          collection.</p>
+        <button
+          type="button"
+          disabled={{this.busy}}
+          {{on "click" this.reloadWorkingDrafts}}
+        >Reload draft list</button>
+        {{#if this.workingDrafts.length}}<ul>{{#each
+              this.workingDrafts key="id"
+              as |draft|
+            }}<li>
+                <span>{{if draft.name draft.name "Untitled draft"}}
+                  ·
+                  {{if
+                    draft.collection_id
+                    "Existing collection edit"
+                    "New collection"
+                  }}
+                  ·
+                  <time
+                    datetime={{draft.updated_at}}
+                  >{{draft.updated_at}}</time></span>
+                <button
+                  type="button"
+                  disabled={{this.busy}}
+                  {{on "click" (fn this.resumeWorkingDraft draft)}}
+                >Resume draft</button>
+                <button
+                  type="button"
+                  disabled={{this.busy}}
+                  {{on "click" (fn this.discardSavedDraft draft)}}
+                >Discard draft</button>
+              </li>{{/each}}</ul>{{else}}<p>No saved working drafts.</p>{{/if}}
+      </section>
       {{#if this.error}}<p
           role="alert"
           class="cn-error"
@@ -1398,7 +1766,24 @@ export default class CollectionNavigatorEditor extends Component {
                     >{{row.label}}</span>{{/if}}</li>{{/each}}</ul>
           </section>{{/if}}
       </fieldset>
-      <p>{{this.summary}}</p><div class="cn-actions"><button
+      <p>{{this.summary}}</p>
+      <p role="status" class="cn-draft-status">{{this.workingStatusText}}</p>
+      {{#if this.workingError}}<p
+          role="alert"
+          class="cn-error"
+        >{{this.workingError}}</p>
+        <button
+          type="button"
+          disabled={{this.busy}}
+          {{on "click" this.copyWorkingDraft}}
+        >Save draft as copy</button>
+      {{/if}}
+      <div class="cn-actions"><button
+          type="button"
+          class="btn btn-default cn-secondary-action"
+          disabled={{this.busy}}
+          {{on "click" this.saveWorkingDraftButton}}
+        >Save draft</button><button
           type="button"
           class="btn btn-primary"
           disabled={{this.saveDisabled}}
@@ -1406,7 +1791,7 @@ export default class CollectionNavigatorEditor extends Component {
         >Save collection</button><button
           type="button"
           class="btn btn-default cn-secondary-action"
-          title="Discard all unsaved collection changes"
+          title="Discard this working draft without changing the saved collection"
           disabled={{this.busy}}
           {{on "click" this.cancelCollection}}
         >Cancel</button></div>

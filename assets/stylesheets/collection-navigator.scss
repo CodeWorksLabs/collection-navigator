@@ -173,6 +173,26 @@
     font-size: var(--font-down-1);
   }
 
+  .cn-working-drafts {
+    border: 1px solid var(--primary-low);
+    padding: 0.75rem;
+    margin-block: 1rem;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-block: 0.5rem;
+    }
+  }
+
+  .cn-draft-status {
+    font-weight: 600;
+    border-inline-start: 3px solid var(--tertiary);
+    padding-inline-start: 0.5rem;
+  }
+
   .cn-topic-picker {
     background: var(--secondary);
   }

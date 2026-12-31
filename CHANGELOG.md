@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — private working drafts
+
+- Add autosaved administrator working drafts plus **Save draft**, **Resume draft**
+  and confirmed **Discard draft**, separate from applying collection navigation.
+- Preserve incomplete item panels, picker selections and Undo state; retain the
+  base collection revision and reject stale draft writes across tabs.
+- Use Discourse's existing PluginStore for private per-account recovery without
+  new tables. Explicit discard removes draft content and retains only a revision
+  tombstone to reject delayed writes.
+- Keep failure/pending status distinct from acknowledged saves; flush before
+  route changes and warn before reload if work is not yet acknowledged.
+- Add local coordinator regressions and native owner-isolation/preservation
+  request examples. Native/browser/update acceptance remains pending; these
+  changes are not part of the immutable published RC1 tag.
+
 ## 0.1.0-rc.1
 
 First release candidate for controlled evaluation and feedback; not a stable

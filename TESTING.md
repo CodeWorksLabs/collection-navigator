@@ -2,6 +2,21 @@
 
 [Back to the README](README.md)
 
+## Unreleased working-draft checks
+
+The working tree after RC1 adds automatic private drafts, Save draft and recovery.
+These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
+80 passing tests, including 14 working-draft coordinator/snapshot regressions.
+The owner also ran the existing JavaScript, template, stylesheet and formatting
+checks. Those results do not establish native persistence or browser recovery.
+
+Eight new native request examples cover admin/owner isolation, incomplete form
+recovery, saved-collection/history preservation, base revisions, competing writes,
+discard tombstones, request limits and quota. They are authored but not yet run.
+Native runtime, browser reload/reopen and actual GitHub update recovery remain
+unverified for this new implementation; earlier RC1 results below are not carried
+forward as evidence that the new draft path executed.
+
 ## Compatibility follows Discourse releases
 
 Our compatibility goal follows Discourse's supported monthly releases and active

@@ -1,0 +1,238 @@
+const STATE_KEYS = [
+  "itemEdit",
+  "moveUndo",
+  "moveMessage",
+  "selected",
+  "parent",
+  "newLabel",
+  "find",
+  "topicQuery",
+  "pickerCategoryIds",
+  "pickerQuery",
+  "pickerSelected",
+];
+const MAX_BYTES = 4 * 1024 * 1024 + 262144;
+
+export function captureWorkingDraft(editor) {
+  const state = { document: editor.draft };
+  STATE_KEYS.forEach((key) => {
+    state[key] = editor[key];
+  });
+  return JSON.parse(
+    JSON.stringify({
+      format: 1,
+      collection_id: editor.record?.id || null,
+      base_revision: editor.record?.revision || null,
+      state,
+    })
+  );
+}
+
+export function recoveredWorkingState(payload) {
+  const doc = payload?.state?.document;
+  const input = payload?.state;
+  const object = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  const node = (value) =>
+    object(value) &&
+    typeof value.id === "string" &&
+    ["group", "topic"].includes(value.kind);
+  if (
+    payload?.format !== 1 ||
+    !object(input) ||
+    !object(doc) ||
+    doc.format !== 1 ||
+    typeof doc.name !== "string" ||
+    typeof doc.enabled !== "boolean" ||
+    !Array.isArray(doc.category_ids) ||
+    !Array.isArray(doc.topic_ids) ||
+    !["expanded", "top_level", "collapsed"].includes(doc.initial_expansion) ||
+    !Array.isArray(doc.nodes) ||
+    !doc.nodes.every(node) ||
+    (input.itemEdit != null &&
+      (!object(input.itemEdit) || !node(input.itemEdit.node))) ||
+    (input.moveUndo != null && !object(input.moveUndo)) ||
+    ["selected", "pickerCategoryIds", "pickerSelected"].some(
+      (key) => key in input && !Array.isArray(input[key])
+    ) ||
+    [
+      "parent",
+      "newLabel",
+      "find",
+      "topicQuery",
+      "pickerQuery",
+      "moveMessage",
+    ].some((key) => key in input && typeof input[key] !== "string")
+  ) {
+    throw new Error(
+      "This working draft format cannot be recovered by this version. It has not been discarded."
+    );
+  }
+  const state = { document: payload.state.document };
+  STATE_KEYS.forEach((key) => {
+    if (key in payload.state) {
+      state[key] = payload.state[key];
+    }
+  });
+  return JSON.parse(JSON.stringify(state));
+}
+
+// Serial writes + server revision checks: an old response never claims newer
+// typing is safe, and two tabs cannot silently overwrite a resumed draft.
+export class WorkingDraftSession {
+  constructor({
+    id,
+    revision = 0,
+    write,
+    remove,
+    onStatus = () => {},
+    schedule = setTimeout,
+    unschedule = clearTimeout,
+    delay = 700,
+  }) {
+    Object.assign(this, {
+      id,
+      revision,
+      write,
+      remove,
+      onStatus,
+      schedule,
+      unschedule,
+      delay,
+    });
+    this.pending = null;
+    this.saved = null;
+    this.timer = null;
+    this.inFlight = null;
+    this.disposed = false;
+    this.removing = false;
+  }
+
+  get safe() {
+    return Boolean(this.pending && this.pending.signature === this.saved);
+  }
+
+  matches(payload) {
+    return this.saved !== null && JSON.stringify(payload) === this.saved;
+  }
+
+  seed(payload) {
+    this.setPending(payload);
+    this.saved = this.pending.signature;
+  }
+
+  setPending(payload) {
+    const signature = JSON.stringify(payload);
+    if (new TextEncoder().encode(signature).length > MAX_BYTES) {
+      throw new Error(
+        "Working draft is too large to save. Keep this tab open."
+      );
+    }
+    this.pending = { signature, payload: JSON.parse(signature) };
+  }
+
+  changed(payload) {
+    if (this.disposed || this.removing) {
+      return;
+    }
+    try {
+      this.setPending(payload);
+      this.onStatus(this.safe ? "saved" : "pending");
+      if (this.timer !== null) {
+        this.unschedule(this.timer);
+      }
+      if (!this.safe) {
+        this.timer = this.schedule(() => {
+          this.timer = null;
+          this.flush().catch(() => {});
+        }, this.delay);
+      }
+    } catch (error) {
+      this.saved = null;
+      this.pending = null;
+      this.onStatus("error", error);
+      throw error;
+    }
+  }
+
+  async flush() {
+    if (this.timer !== null) {
+      this.unschedule(this.timer);
+      this.timer = null;
+    }
+    if (this.disposed || this.removing) {
+      return;
+    }
+    if (this.inFlight) {
+      await this.inFlight;
+      return this.flush();
+    }
+    if (!this.pending || this.safe) {
+      return;
+    }
+    const pending = this.pending;
+    this.onStatus("saving");
+    this.inFlight = (async () => {
+      try {
+        const result = await this.write(
+          this.id,
+          pending.payload,
+          this.revision
+        );
+        if (result.id !== this.id || result.revision !== this.revision + 1) {
+          throw new Error(
+            "Unexpected working draft response. Keep this tab open and reload the draft list before continuing."
+          );
+        }
+        this.revision = result.revision;
+        this.saved = pending.signature;
+        if (!this.disposed && !this.removing) {
+          this.onStatus(this.safe ? "saved" : "pending", null, result);
+        }
+      } catch (error) {
+        if (!this.disposed && !this.removing) {
+          this.onStatus("error", error);
+        }
+        throw error;
+      }
+    })();
+    try {
+      await this.inFlight;
+    } finally {
+      this.inFlight = null;
+    }
+    if (!this.safe) {
+      return this.flush();
+    }
+  }
+
+  async discard() {
+    if (this.disposed || this.removing) {
+      return;
+    }
+    this.removing = true;
+    if (this.timer !== null) {
+      this.unschedule(this.timer);
+      this.timer = null;
+    }
+    try {
+      if (this.inFlight) {
+        await this.inFlight;
+      }
+      await this.remove(this.id, this.revision);
+      this.dispose();
+    } catch (error) {
+      this.removing = false;
+      this.onStatus("error", error);
+      throw error;
+    }
+  }
+
+  dispose() {
+    if (this.timer !== null) {
+      this.unschedule(this.timer);
+    }
+    this.timer = null;
+    this.disposed = true;
+  }
+}

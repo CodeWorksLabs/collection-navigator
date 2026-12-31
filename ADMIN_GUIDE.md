@@ -7,6 +7,49 @@ This guide covers creating collections, reader navigation and recovering saved
 configuration. Collection changes organize links; they do not move or edit the
 topics themselves.
 
+## Working drafts — next candidate, not included in RC1
+
+The next candidate adds automatic private working-draft saving and a **Save
+draft** button. This is separate from **Save collection**: a working draft does
+not change reader navigation, publish a collection or create a saved revision.
+
+Working drafts include collection fields/structure, unfinished item-panel edits,
+topic-picker selections and the current Undo move. They are stored on this forum
+for your administrator account, not just in the tab. Check the status: **Draft
+saved** means the server acknowledged the current snapshot; a pending or failed
+save is not a guarantee. Keep the tab open if a save fails, and try **Save draft**
+again after resolving the connection or conflict. Leaving through normal forum
+navigation attempts to finish saving first; a reload warns if current work is
+not yet acknowledged.
+
+After returning, use **Working drafts → Resume draft**. An existing collection
+edit and a new collection draft have separate identities; different tabs do not
+silently overwrite the same resumed draft. If the saved collection changed after
+the draft began, its original revision is retained and **Save collection** refuses
+a stale overwrite. Export the navigation and reload/merge rather than forcing it.
+
+If another tab changed the working draft itself, **Save draft as copy** preserves
+this tab's full unfinished state as a separate draft after confirmation, without
+overwriting the other tab's draft. This option appears with a draft-save error.
+
+**Discard draft** asks for confirmation and removes only that private working
+draft. The bottom **Cancel** also discards the current working draft, including
+its saved draft copy and unfinished item panel, without changing the saved
+collection. A successful **Save collection** clears its corresponding working
+draft; if cleanup fails, the collection-save success and cleanup warning are
+reported separately. Other working drafts are kept. Restoring a saved collection
+version preserves unfinished work as a separate working draft.
+
+There is a limit of 20 active working drafts per administrator and a bounded
+payload size. Discard unwanted drafts manually. Server backups must include the
+forum database to retain working drafts. These drafts are not included in the
+navigation JSON export, which remains a portable collection document only.
+
+RC1 has no automatic working-draft store: before the first upgrade from RC1,
+export unfinished navigation and separately retain unfinished panel text before
+reloading. A later version cannot recover RC1 tab memory that was already lost.
+The update/reload acceptance test for this new feature is still pending.
+
 ## Set up your first collection
 
 1. Enable the `collection_navigator_enabled` site setting. New collections are
