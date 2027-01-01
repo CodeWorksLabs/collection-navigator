@@ -1,8 +1,8 @@
 # Technical reference
 
-## Unreleased working-draft storage
+## RC2 candidate working-draft storage
 
-The next candidate stores private working drafts in Discourse's existing
+The RC2 candidate stores private working drafts in Discourse's existing
 `plugin_store_rows` table, namespace `collection-navigator-working-drafts`.
 Owner-scoped admin endpoints never read another account's draft, and all use
 private/no-store responses. Creation, revision-checked writes and discard are
@@ -11,8 +11,9 @@ keeps a content-free revision tombstone so delayed writes cannot resurrect it.
 No new plugin table or migration is added. Incomplete form data can be retained;
 the existing schema, reference checks and optimistic saved-collection revision
 still gate the separate Save collection operation. Draft format is independently
-versioned. This path is not present in released RC1; native and browser upgrade
-acceptance for the new candidate remains pending.
+versioned. This path is not present in released RC1. Native backend checks and
+focused browser recovery checks were recorded on v2026.12.0; real GitHub update
+recovery remains pending. See TESTING.md for exact source identities and limits.
 
 [Back to the README](README.md) · [Administrator guide](ADMIN_GUIDE.md) ·
 [Testing and compatibility](TESTING.md)

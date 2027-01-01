@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 # name: collection-navigator
 # about: Curated, permission-aware navigation for substantial topic collections.
-# version: 0.1.0-rc.1
+# version: 0.1.0-rc.2
 # authors: CodeWorksLabs
 # url: https://github.com/CodeWorksLabs/collection-navigator
 

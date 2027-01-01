@@ -2,9 +2,9 @@
 
 [Back to the README](README.md)
 
-## Unreleased working-draft checks
+## RC2 candidate working-draft checks
 
-The working tree after RC1 adds automatic private drafts, Save draft and recovery.
+The RC2 candidate adds automatic private drafts, Save draft and recovery.
 These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
 81 passing tests, including 15 working-draft coordinator/snapshot regressions.
 The owner also ran the existing JavaScript, template, stylesheet and formatting

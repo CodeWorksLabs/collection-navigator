@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — private working drafts
+## 0.1.0-rc.2 — private working drafts
 
 - Add autosaved administrator working drafts plus **Save draft**, **Resume draft**
   and confirmed **Discard draft**, separate from applying collection navigation.

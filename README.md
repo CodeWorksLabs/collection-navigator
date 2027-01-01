@@ -17,8 +17,9 @@ and permissions unchanged.
   categories. Choose where its navigation appears independently.
 - **Build collections in batches.** Browse topics by category, filter by title
   and add selected topics together instead of one at a time.
-- **Edit without committing immediately.** Preview changes, cancel a draft or
-  undo a move. Save when ready, and publish when you want readers to see it.
+- **Keep unfinished work.** Private autosave and **Save draft** retain collection
+  edits and unfinished item panels. Resume later or explicitly discard them.
+  **Save collection** applies the navigation changes separately; publish when ready.
 - **Help readers find their place.** Offer an overview, search within the
   collection, expansion controls and the active topic's path.
 - **Keep control of your configuration.** Export collections, import into a
@@ -34,7 +35,7 @@ For a standard self-hosted Discourse installation, add this line to the existing
 plugin commands under `hooks` → `after_code` in your `app.yml`:
 
 ```yaml
-- git clone --branch v0.1.0-rc.1 --depth 1 https://github.com/CodeWorksLabs/collection-navigator.git
+- git clone --branch v0.1.0-rc.2 --depth 1 https://github.com/CodeWorksLabs/collection-navigator.git
 ```
 
 Match the format of your other plugin entries, including any
@@ -68,7 +69,8 @@ Cancel and Undo, expansion choices, imports and saved-version recovery.
 
 ## Compatibility and prerelease status
 
-**0.1.0-rc.1 is a prerelease for evaluation and feedback**, not a stable release.
+**0.1.0-rc.2 is a prerelease candidate for evaluation and feedback**, not a stable
+release. Confirm that the intended tag is published before installing it.
 
 Our compatibility goal follows Discourse's supported monthly releases and active
 ESR lines. RC1 passed the existing native request and schema tests, plus focused
@@ -79,6 +81,11 @@ editor, Cancel and reader-navigation checks, on **v2026.11.1** (Ruby 4.0.7) and
 These are scoped development-lab results, not a guarantee for every release,
 feature or production installation.
 
+RC2 adds private working drafts and a corrected browser timer binding. Its new
+draft path has native backend and focused browser evidence on v2026.12.0 only;
+the RC1 monthly/ESR results do not qualify that changed path. Recovery across a
+real GitHub update is still pending. See the testing record for exact candidates.
+
 See the [testing and compatibility record](TESTING.md) for exact tested builds,
 later changes and remaining limits. Ruby version alone is not a Discourse
 compatibility claim.
@@ -86,7 +93,9 @@ compatibility claim.
 ## Versions and updates
 
 Use a versioned release when you want a repeatable installation. Keep the
-`v0.1.0-rc.1` pin above to stay on RC1; `main` contains ongoing changes.
+`v0.1.0-rc.2` pin above selects RC2 once published. Use `v0.1.0-rc.1` to remain on
+the immutable RC1 release, which does not contain private working drafts;
+`main` contains ongoing changes.
 Read the [changelog](CHANGELOG.md) and back up both Discourse and your collection
 exports before updating.
 
