@@ -145,11 +145,12 @@ RSpec.describe "Collection Navigator private working drafts" do
 
   it "bounds active drafts per user without deleting existing work" do
     sign_in(admin)
-    stub_const("CollectionNavigator::WorkingDraftStore::MAX_DRAFTS", 2)
-    2.times { save_draft(SecureRandom.uuid); expect(response.status).to eq(200) }
-    save_draft(SecureRandom.uuid)
-    expect(response.status).to eq(422)
-    get "/collection-navigator/admin/working-drafts.json"
-    expect(response.parsed_body["drafts"].length).to eq(2)
+    stub_const(CollectionNavigator::WorkingDraftStore, :MAX_DRAFTS, 2) do
+      2.times { save_draft(SecureRandom.uuid); expect(response.status).to eq(200) }
+      save_draft(SecureRandom.uuid)
+      expect(response.status).to eq(422)
+      get "/collection-navigator/admin/working-drafts.json"
+      expect(response.parsed_body["drafts"].length).to eq(2)
+    end
   end
 end
