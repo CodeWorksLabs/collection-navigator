@@ -16,9 +16,11 @@
   scheduling, manual flush, discard and disposal using receiver-checking timers.
 - Add local coordinator regressions and native owner-isolation/preservation
   request examples. The 23-example native suite passed on the recorded
-  v2026.12.0 lab; corrected browser/update acceptance remains pending. These
-  changes are not part of the immutable published RC1 tag. See [TESTING.md](TESTING.md)
-  for candidate identities, the initial browser failure and remaining checks.
+  v2026.12.0 lab. Corrected manual/autosave, recovery and Discard/Cancel browser
+  checks passed, including preservation across a pinned documentation-only source
+  update and app restart. Public GitHub/RC2 and changed-runtime upgrades remain
+  unverified. These changes are not part of the immutable published RC1 tag.
+  See [TESTING.md](TESTING.md) for candidate identities and exact coverage limits.
 
 ## 0.1.0-rc.1
 

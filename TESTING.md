@@ -24,12 +24,35 @@ methods through wrappers. Its new regression fails against the old code and
 passes with the correction, modeling the browser receiver requirement in the
 existing Node runner. The native backend and storage format are unchanged.
 
-Actual autosave, Save draft, Resume/Discard and reload/reopen checks on the
-corrected browser implementation remain pending. The planned update check uses
-pinned corrected lab snapshots and a normal restart, retaining the same draft
-format. It does not establish public GitHub/RC2 upgrade transport or a changed
-runtime/schema upgrade. Earlier RC1 results below do not prove execution of this
-new draft path.
+On January 1, 2027, direct browser checks on corrected `b0f8460` verified:
+
+- Manual **Save draft** from an untouched new-collection form, separately from
+  autosave, with a server-acknowledged saved status.
+- Autosave and reload/Resume for new and existing collection edits, including
+  an applied group, unfinished item-panel text and the existing saved base revision.
+  The new draft also remained listed after closing and reopening its tab.
+- Recovery after the pinned lab-source update `b0f8460` → `cdb032f` and one normal
+  app restart. Only testing/changelog documentation changed; the other 46 source
+  files and compiled assets were identical. Both stored draft identities,
+  revisions, complete payload/state/document fingerprints and row values remained
+  unchanged. Fresh browser recovery restored both drafts and unfinished panels.
+- Confirmed list **Discard draft** removed only the inactive new draft; confirmed
+  active **Cancel** restored the existing collection's original name/revision and
+  removed its private unfinished work. Reload kept both drafts absent.
+
+No **Save collection** or saved-version Restore was used. Independent final
+checks retained the two saved collections, all five historical versions and
+original settings unchanged. The two discarded private drafts retained only
+content-free revision tombstones; storage was not reset to manufacture a result.
+
+Browser-control and lab-tunnel interruptions were recovered during these checks;
+they were not established as CN defects. These results cover the recorded
+v2026.12.0 lab and this documentation-only source update/restart. They do not
+establish public GitHub/RC2 upgrade transport, changed-runtime/schema upgrades,
+other Discourse versions or production qualification. The native suite was not
+replayed for the client-only timer correction; its unchanged-backend result above
+remains separately attributed. Earlier RC1 results below do not prove execution
+of this new draft path.
 
 ### Working-draft browser procedure
 
@@ -43,10 +66,10 @@ documents/revisions/history and original settings before starting. Do not use
 2. Edit a distinctive collection name and an unfinished item-panel label. Wait
    for the same acknowledgement without clicking Save draft, then reload and
    Resume that draft. Compare the fields, tree and unfinished panel.
-3. Repeat with an existing collection edit, retaining its original base revision.
-   Close/reopen the editor and Resume the identified working draft.
+3. Repeat reload/Resume with an existing collection edit, retaining its original
+   base revision. Close/reopen the editor and check the saved drafts remain listed.
 4. Keep acknowledged new/existing drafts for the update check. Stop editor actions,
-   record their identities and exact payloads privately, update between the pinned
+   record their identities and exact payload fingerprints privately, update between the pinned
    draft-capable sources, then reload and Resume. Compare the recovered state and
    saved collection/history/settings baselines without forcing data back to match.
 5. Exercise confirmed **Discard draft** and active-editor **Cancel** on only the
