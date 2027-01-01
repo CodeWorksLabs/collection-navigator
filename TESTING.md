@@ -6,16 +6,55 @@
 
 The working tree after RC1 adds automatic private drafts, Save draft and recovery.
 These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
-80 passing tests, including 14 working-draft coordinator/snapshot regressions.
+81 passing tests, including 15 working-draft coordinator/snapshot regressions.
 The owner also ran the existing JavaScript, template, stylesheet and formatting
-checks. Those results do not establish native persistence or browser recovery.
+checks. These local results do not establish browser recovery.
 
 Eight new native request examples cover admin/owner isolation, incomplete form
 recovery, saved-collection/history preservation, base revisions, competing writes,
-discard tombstones, request limits and quota. They are authored but not yet run.
-Native runtime, browser reload/reopen and actual GitHub update recovery remain
-unverified for this new implementation; earlier RC1 results below are not carried
-forward as evidence that the new draft path executed.
+discard tombstones, request limits and quota. On January 1, 2027, the complete
+23-example native suite passed on Core `91846bed`, candidate `ef51993`, seed 35071. An earlier run had one test-helper setup error, corrected before that
+passing run. These backend results are separate from browser acceptance.
+
+The first browser check on `ef51993` failed at **Save draft**, with no persisted
+working draft or save request observed in the inspected log window. Source
+inspection identified a native timer receiver defect; the original caught
+browser exception was not captured. Correction `b0f8460` calls the global timer
+methods through wrappers. Its new regression fails against the old code and
+passes with the correction, modeling the browser receiver requirement in the
+existing Node runner. The native backend and storage format are unchanged.
+
+Actual autosave, Save draft, Resume/Discard and reload/reopen checks on the
+corrected browser implementation remain pending. The planned update check uses
+pinned corrected lab snapshots and a normal restart, retaining the same draft
+format. It does not establish public GitHub/RC2 upgrade transport or a changed
+runtime/schema upgrade. Earlier RC1 results below do not prove execution of this
+new draft path.
+
+### Working-draft browser procedure
+
+Use an isolated test forum and record the source identities, saved collection
+documents/revisions/history and original settings before starting. Do not use
+**Save collection** during these checks.
+
+1. Open a fresh new-collection editor and click **Save draft** before editing.
+   Confirm a private draft appears and the status says **Draft saved. Collection
+   not changed.** This proves the manual path separately from autosave.
+2. Edit a distinctive collection name and an unfinished item-panel label. Wait
+   for the same acknowledgement without clicking Save draft, then reload and
+   Resume that draft. Compare the fields, tree and unfinished panel.
+3. Repeat with an existing collection edit, retaining its original base revision.
+   Close/reopen the editor and Resume the identified working draft.
+4. Keep acknowledged new/existing drafts for the update check. Stop editor actions,
+   record their identities and exact payloads privately, update between the pinned
+   draft-capable sources, then reload and Resume. Compare the recovered state and
+   saved collection/history/settings baselines without forcing data back to match.
+5. Exercise confirmed **Discard draft** and active-editor **Cancel** on only the
+   disposable test drafts. Reload to confirm they do not return. Retain revision
+   tombstones; do not erase storage to manufacture a clean result.
+
+Record failures and unperformed steps explicitly. A native-suite pass or a
+successful asset response is not a substitute for these browser observations.
 
 ## Compatibility follows Discourse releases
 

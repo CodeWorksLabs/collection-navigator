@@ -11,9 +11,14 @@
   tombstone to reject delayed writes.
 - Keep failure/pending status distinct from acknowledged saves; flush before
   route changes and warn before reload if work is not yet acknowledged.
+- Call native browser timers with their global receiver, so autosave and manual
+  Save draft do not fail before sending the save request. Add a regression for
+  scheduling, manual flush, discard and disposal using receiver-checking timers.
 - Add local coordinator regressions and native owner-isolation/preservation
-  request examples. Native/browser/update acceptance remains pending; these
-  changes are not part of the immutable published RC1 tag.
+  request examples. The 23-example native suite passed on the recorded
+  v2026.12.0 lab; corrected browser/update acceptance remains pending. These
+  changes are not part of the immutable published RC1 tag. See [TESTING.md](TESTING.md)
+  for candidate identities, the initial browser failure and remaining checks.
 
 ## 0.1.0-rc.1
 
