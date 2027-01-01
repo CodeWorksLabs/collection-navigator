@@ -63,6 +63,65 @@ const payload = (name) => {
   return captureWorkingDraft(e);
 };
 
+test("default timers keep the global receiver for autosave, manual flush and cancellation", async (t) => {
+  const timers = new Map();
+  let timer = 0;
+  t.mock.method(globalThis, "setTimeout", function (callback, delay) {
+    assert.equal(
+      this,
+      globalThis,
+      "native browser timer needs its global receiver"
+    );
+    assert.equal(delay, 700);
+    timers.set(++timer, callback);
+    return timer;
+  });
+  t.mock.method(globalThis, "clearTimeout", function (id) {
+    assert.equal(
+      this,
+      globalThis,
+      "native browser cancellation needs its global receiver"
+    );
+    timers.delete(id);
+  });
+  const writes = [];
+  const removals = [];
+  const session = new WorkingDraftSession({
+    id: "default-timers",
+    write: async (id, value, revision) => {
+      writes.push(value.state.document.name);
+      return { id, revision: revision + 1 };
+    },
+    remove: async (id, revision) => removals.push({ id, revision }),
+  });
+
+  session.changed(payload("First"));
+  session.changed(payload("Latest"));
+  assert.equal(timers.size, 1);
+  const [id, callback] = [...timers][0];
+  timers.delete(id);
+  callback();
+  await session.flush();
+  assert.deepEqual(writes, ["Latest"]);
+  assert.equal(session.safe, true);
+
+  session.changed(payload("Manual save"));
+  await session.flush();
+  assert.equal(timers.size, 0);
+  assert.deepEqual(writes, ["Latest", "Manual save"]);
+
+  session.changed(payload("Discard pending"));
+  await session.discard();
+  assert.equal(timers.size, 0);
+  assert.deepEqual(removals, [{ id: "default-timers", revision: 2 }]);
+  assert.deepEqual(writes, ["Latest", "Manual save"]);
+
+  const disposed = new WorkingDraftSession({ id: "disposed" });
+  disposed.changed(payload("Dispose pending"));
+  disposed.dispose();
+  assert.equal(timers.size, 0);
+});
+
 test("working draft captures existing/new work, unfinished panels, picker selection and Undo independently", () => {
   const e = editor();
   e.itemEdit = {

@@ -86,8 +86,8 @@ export class WorkingDraftSession {
     write,
     remove,
     onStatus = () => {},
-    schedule = setTimeout,
-    unschedule = clearTimeout,
+    schedule = (callback, delay) => globalThis.setTimeout(callback, delay),
+    unschedule = (timer) => globalThis.clearTimeout(timer),
     delay = 700,
   }) {
     Object.assign(this, {
