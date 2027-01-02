@@ -6,8 +6,8 @@
 
 The RC2 candidate adds automatic private drafts, Save draft and recovery.
 These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
-90 passing test cases, including 24 working-draft coordinator/snapshot cases
-(20 top-level tests and four nested cases).
+106 passing test cases, including 40 working-draft coordinator/snapshot cases
+(32 top-level tests and eight nested cases).
 The owner also ran the existing JavaScript, template, stylesheet and formatting
 checks. These local results do not establish browser recovery.
 
@@ -18,13 +18,28 @@ picker-only and label-only work on new and existing collections before the first
 acknowledgement, including declining confirmation without losing the work. These
 are coordinator/helper tests, not live GJS/browser execution of the corrections.
 
-One additional native request example is written but not yet run. It seeds 1,000
+One additional native request example seeds 1,000
 retained tombstones and checks active-only deserialization, the real 20-draft
 quota, owner isolation, update/discard/replacement at the quota and delayed-write
 rejection. It also preserves all pre-existing tombstone values and saved records.
-The database-side JSON predicate and exact Core PluginStore serialization still
-require verification in the approved native lab. Bounded Ruby materialization is
-not a claim that the database scan cost is independent of retained history.
+On January 2, 2027, the nine-example working-draft request file passed on exact
+`c05b980`/Core `91846bed`, seed 39525. The actual PluginStore text/JSON contract
+was verified before staging. Bounded Ruby materialization is not a claim that
+database scan cost is independent of retained history. Later client corrections
+below do not change that backend or its native specs; the native file was not
+replayed for them.
+
+The follow-up Cancel/exit corrections use shared production coordinators invoked
+by the actual GJS Cancel, before-unload and route-change actions. Existing Node
+tests exercise those orchestrators, not just a confirmation predicate or a direct
+session discard. Cases include a deferred first save plus newer oversized work;
+revision-aware cleanup before reset/success; lost acknowledgements and cleanup
+failures/conflicts; declining Cancel; no deletion of another tab's newer work;
+new/existing label-only and picker-only rejected work; reload warnings and failed
+navigation preservation; and a newer rejection while an older navigation save
+finishes. The original guards carried into these production helpers failed the
+new assertions before correction. These synthetic-response checks do not claim
+new live GJS/browser execution, race reproduction or GitHub upgrade proof.
 
 Eight new native request examples cover admin/owner isolation, incomplete form
 recovery, saved-collection/history preservation, base revisions, competing writes,

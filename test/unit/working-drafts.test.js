@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { freshDocument } from "../../assets/javascripts/discourse/lib/collection-editor.js";
 import {
+  cancelWorkingDraft,
   captureWorkingDraft,
   confirmWorkingDraftDiscard,
+  guardWorkingDraftRoute,
+  guardWorkingDraftUnload,
   recoveredWorkingState,
   WorkingDraftSession,
 } from "../../assets/javascripts/discourse/lib/working-drafts.js";
@@ -63,6 +66,397 @@ const payload = (name) => {
   e.draft.name = name;
   return captureWorkingDraft(e);
 };
+
+function cancelFlow(overrides = {}) {
+  const f = fixture(overrides);
+  const e = editor();
+  Object.assign(e, {
+    workingSession: f.session,
+    busy: false,
+    dirty: false,
+    allowExit: false,
+    workingError: "",
+    message: "",
+    workingDrafts: [{ id: f.session.id }],
+    importer: { invalidate() {} },
+    dialog: { yesNoConfirm: async () => true },
+    saveWorkingDraft: async () => {
+      f.session.changed(captureWorkingDraft(e));
+      await f.session.flush();
+    },
+  });
+  const errors = [];
+  let resets = 0;
+  const cancel = () =>
+    cancelWorkingDraft(e, {
+      onError: (error) => errors.push(error),
+      onDiscard: (session) => {
+        e.workingDrafts = e.workingDrafts.filter(
+          (entry) => entry.id !== session.id
+        );
+        session.dispose();
+        resets++;
+        e.message = "Discard complete";
+      },
+    });
+  return { ...f, e, errors, cancel, resets: () => resets };
+}
+
+function transition() {
+  return {
+    isAborted: false,
+    aborted: 0,
+    retried: 0,
+    abort() {
+      this.isAborted = true;
+      this.aborted++;
+    },
+    retry() {
+      this.retried++;
+    },
+  };
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("production Cancel waits for the first save and revision-aware discard before success", async () => {
+  const response = deferred();
+  const removed = deferred();
+  let stored = null;
+  const removals = [];
+  const f = cancelFlow({
+    write: (id, value, revision) => {
+      stored = { revision: revision + 1, payload: value };
+      return response.promise;
+    },
+    remove: async (id, revision) => {
+      removals.push({ id, revision });
+      assert.equal(revision, stored.revision);
+      await removed.promise;
+      stored = { revision: revision + 1, payload: null };
+    },
+  });
+  f.session.changed(captureWorkingDraft(f.e));
+  const flushing = f.session.flush();
+  f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+  assert.throws(() => f.session.changed(captureWorkingDraft(f.e)), /too large/);
+  assert.equal(f.session.pending, null);
+  assert.equal(f.session.revision, 0);
+  const cancelling = f.cancel();
+  await tick();
+  assert.equal(f.resets(), 0);
+  assert.equal(f.e.message, "");
+  assert.equal(f.e.workingDrafts.length, 1);
+  assert.equal(f.e.busy, true);
+  response.resolve({ id: f.session.id, revision: 1 });
+  await tick();
+  assert.deepEqual(removals, [{ id: f.session.id, revision: 1 }]);
+  assert.equal(
+    f.resets(),
+    0,
+    "a discard request is not a discard acknowledgement"
+  );
+  removed.resolve();
+  assert.equal(await cancelling, true);
+  await flushing;
+  assert.deepEqual(stored, { revision: 2, payload: null });
+  assert.equal(f.resets(), 1);
+  assert.equal(f.e.message, "Discard complete");
+  assert.equal(f.e.workingDrafts.length, 0);
+  assert.equal(f.errors.length, 0);
+});
+
+test("production Cancel retains unresolved work when the first write response fails ambiguously", async () => {
+  const response = deferred();
+  let stored = {
+    revision: 1,
+    payload: payload("Committed elsewhere in the request"),
+  };
+  const removals = [];
+  const f = cancelFlow({
+    write: () => response.promise,
+    remove: async (id, revision) => {
+      removals.push(revision);
+      if (revision !== stored.revision) {
+        throw new Error("revision conflict; committed result is unknown");
+      }
+      stored = { revision: revision + 1, payload: null };
+    },
+  });
+  f.session.changed(captureWorkingDraft(f.e));
+  const failed = assert.rejects(f.session.flush(), /acknowledgement lost/);
+  f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+  assert.throws(() => f.session.changed(captureWorkingDraft(f.e)), /too large/);
+  const cancelling = f.cancel();
+  await tick();
+  response.reject(new Error("acknowledgement lost"));
+  await failed;
+  assert.equal(await cancelling, false);
+  assert.equal(f.resets(), 0);
+  assert.equal(f.e.workingDrafts.length, 1);
+  assert.equal(f.session.disposed, false);
+  assert.match(f.e.workingError, /not discarded/);
+  assert.equal(removals.length, 0);
+  assert.equal(await f.cancel(), false);
+  assert.deepEqual(
+    removals,
+    [0],
+    "never guess or delete a newer server revision"
+  );
+  assert.equal(stored.revision, 1);
+  assert.notEqual(stored.payload, null);
+  assert.equal(f.resets(), 0);
+});
+
+test("production Cancel does not reset on cleanup failure/conflict and can safely retry a failed cleanup", async () => {
+  for (const reason of ["offline", "revision conflict"]) {
+    let fail = true;
+    const f = cancelFlow({
+      remove: async () => {
+        if (fail) {
+          throw new Error(reason);
+        }
+      },
+    });
+    f.session.seed(captureWorkingDraft(f.e));
+    f.session.revision = 2;
+    assert.equal(await f.cancel(), false);
+    assert.equal(f.resets(), 0);
+    assert.equal(f.session.disposed, false);
+    assert.equal(f.session.removing, false);
+    assert.equal(f.e.workingDrafts.length, 1);
+    assert.match(f.e.workingError, /not discarded/);
+    assert.equal(f.e.message, "");
+    assert.equal(f.e.busy, false);
+    fail = false;
+    assert.equal(await f.cancel(), true);
+    assert.equal(f.resets(), 1);
+  }
+});
+
+test("production Cancel decline preserves state; pristine Cancel is local and normal", async () => {
+  const f = cancelFlow();
+  f.e.newLabel = "Unfinished";
+  f.session.changed(captureWorkingDraft(f.e));
+  f.e.dialog.yesNoConfirm = async () => false;
+  const pending = f.session.pending;
+  assert.equal(await f.cancel(), false);
+  assert.equal(f.session.pending, pending);
+  assert.equal(f.session.disposed, false);
+  assert.equal(f.removals.length, 0);
+  assert.equal(f.resets(), 0);
+  const pristine = cancelFlow();
+  pristine.e.dialog.yesNoConfirm = () => {
+    assert.fail("pristine form has no discard confirmation");
+  };
+  assert.equal(await pristine.cancel(), true);
+  assert.equal(pristine.removals.length, 0);
+  assert.equal(pristine.resets(), 1);
+});
+
+test("declining production Cancel retains an unresolved first save and newer rejected work", async () => {
+  const response = deferred();
+  const f = cancelFlow({ write: () => response.promise });
+  f.session.changed(captureWorkingDraft(f.e));
+  const flushing = f.session.flush();
+  f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+  assert.throws(() => f.session.changed(captureWorkingDraft(f.e)), /too large/);
+  const rejected = f.session.rejectedError;
+  f.e.dialog.yesNoConfirm = async () => false;
+  assert.equal(await f.cancel(), false);
+  assert.equal(f.session.disposed, false);
+  assert.equal(f.resets(), 0);
+  assert.equal(f.removals.length, 0);
+  response.resolve({ id: f.session.id, revision: 1 });
+  await flushing;
+  assert.equal(f.session.rejectedError, rejected);
+  assert.equal(f.e.newLabel.length, 5 * 1024 * 1024);
+  assert.equal(f.resets(), 0);
+});
+
+test("production Cancel uses the known revision and never deletes another tab's newer work", async () => {
+  const stored = { revision: 2, payload: payload("Another tab") };
+  const attempted = [];
+  const f = cancelFlow({
+    revision: 1,
+    remove: async (id, revision) => {
+      attempted.push(revision);
+      assert.notEqual(revision, stored.revision);
+      throw new Error("revision conflict");
+    },
+  });
+  f.session.seed(captureWorkingDraft(f.e));
+  assert.equal(await f.cancel(), false);
+  assert.deepEqual(attempted, [1]);
+  assert.equal(stored.payload.state.document.name, "Another tab");
+  assert.equal(f.resets(), 0);
+  assert.equal(f.session.disposed, false);
+  assert.match(f.e.workingError, /not discarded/);
+});
+
+test("production Cancel safely cleans a failed first-write identity after its response has settled", async () => {
+  let stored = null;
+  const f = cancelFlow({
+    write: async () => {
+      throw new Error("connection failed before acknowledgement");
+    },
+    remove: async (id, revision) => {
+      assert.equal(revision, 0);
+      assert.equal(stored, null);
+      stored = { revision: 1, payload: null };
+    },
+  });
+  f.session.changed(captureWorkingDraft(f.e));
+  await assert.rejects(f.session.flush(), /connection failed/);
+  f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+  assert.throws(() => f.session.changed(captureWorkingDraft(f.e)), /too large/);
+  assert.equal(f.session.pending, null);
+  assert.equal(f.session.inFlight, null);
+  assert.equal(f.session.revision, 0);
+  assert.equal(await f.cancel(), true);
+  assert.deepEqual(stored, { revision: 1, payload: null });
+  assert.equal(f.resets(), 1);
+});
+
+test("production Cancel does not apply old confirmation to a replaced or destroyed editor", async () => {
+  for (const change of ["replace", "destroy", "busy"]) {
+    const confirmation = deferred();
+    const f = cancelFlow();
+    f.session.changed(captureWorkingDraft(f.e));
+    f.e.dialog.yesNoConfirm = () => confirmation.promise;
+    const cancelling = f.cancel();
+    if (change === "replace") {
+      f.e.workingSession = fixture().session;
+    }
+    if (change === "destroy") {
+      f.e.isDestroyed = true;
+    }
+    if (change === "busy") {
+      f.e.busy = true;
+    }
+    confirmation.resolve(true);
+    assert.equal(await cancelling, false);
+    assert.equal(f.resets(), 0);
+    assert.equal(f.removals.length, 0);
+    assert.equal(f.session.disposed, false);
+    f.session.dispose();
+  }
+});
+
+test("production exit guards retain rejected working-state-only edits for new and existing collections", async (t) => {
+  for (const existing of [false, true]) {
+    for (const kind of ["newLabel", "pickerSelected"]) {
+      await t.test(`${existing ? "existing" : "new"} ${kind}`, async () => {
+        const f = cancelFlow();
+        if (!existing) {
+          f.e.record = null;
+        }
+        if (kind === "newLabel") {
+          f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+        } else {
+          f.e.pickerSelected = Array.from({ length: 20000 }, (_, id) => ({
+            id,
+            title: "x".repeat(250),
+          }));
+        }
+        assert.throws(
+          () => f.session.changed(captureWorkingDraft(f.e)),
+          /too large/
+        );
+        assert.equal(f.e.dirty, false);
+        assert.equal(f.session.pending, null);
+        let warned = false;
+        const event = {
+          preventDefault: () => {
+            warned = true;
+          },
+        };
+        guardWorkingDraftUnload(f.e, event);
+        assert.equal(warned, true);
+        assert.equal(event.returnValue, "");
+        const route = transition();
+        await guardWorkingDraftRoute(f.e, route);
+        assert.equal(route.aborted, 1);
+        assert.equal(route.retried, 0);
+        assert.equal(f.e.allowExit, false);
+        assert.match(f.e.workingError, /could not be saved/);
+        assert.equal(f.writes.length, 0);
+        assert.equal(f.resets(), 0);
+      });
+    }
+  }
+});
+
+test("production route guard rechecks current work after a deferred older acknowledgement", async () => {
+  const response = deferred();
+  const f = cancelFlow({ write: () => response.promise });
+  f.e.newLabel = "Before navigation";
+  f.session.changed(captureWorkingDraft(f.e));
+  const route = transition();
+  const leaving = guardWorkingDraftRoute(f.e, route);
+  f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+  assert.throws(() => f.session.changed(captureWorkingDraft(f.e)), /too large/);
+  response.resolve({ id: f.session.id, revision: 1 });
+  await leaving;
+  assert.equal(route.aborted, 1);
+  assert.equal(route.retried, 0);
+  assert.equal(f.e.allowExit, false);
+  assert.match(f.e.workingError, /could not be saved/);
+});
+
+test("production exit guards leave pristine and acknowledged state safely, but save unsaved valid work", async () => {
+  for (const saved of [false, true]) {
+    const f = cancelFlow();
+    if (saved) {
+      f.session.seed(captureWorkingDraft(f.e));
+    }
+    let warned = false;
+    guardWorkingDraftUnload(f.e, {
+      preventDefault: () => {
+        warned = true;
+      },
+    });
+    assert.equal(warned, false);
+    const route = transition();
+    await guardWorkingDraftRoute(f.e, route);
+    assert.equal(route.aborted, 0);
+    assert.equal(f.writes.length, 0);
+  }
+  const f = cancelFlow();
+  f.e.newLabel = "Valid but not yet saved";
+  f.session.changed(captureWorkingDraft(f.e));
+  const route = transition();
+  await guardWorkingDraftRoute(f.e, route);
+  assert.equal(route.aborted, 1);
+  assert.equal(route.retried, 1);
+  assert.equal(f.session.matches(captureWorkingDraft(f.e)), true);
+  assert.equal(f.writes.length, 1);
+});
+
+test("production route failure keeps the editor and reload warning without claiming a durable save", async () => {
+  const f = cancelFlow({
+    write: async () => {
+      throw new Error("offline");
+    },
+  });
+  f.e.newLabel = "Unacknowledged work";
+  f.session.changed(captureWorkingDraft(f.e));
+  const route = transition();
+  await guardWorkingDraftRoute(f.e, route);
+  assert.equal(route.aborted, 1);
+  assert.equal(route.retried, 0);
+  assert.equal(f.e.allowExit, false);
+  assert.equal(f.session.saved, null);
+  assert.match(f.e.workingError, /could not be saved/);
+  let warned = false;
+  guardWorkingDraftUnload(f.e, {
+    preventDefault: () => {
+      warned = true;
+    },
+  });
+  assert.equal(warned, true);
+  assert.equal(f.resets(), 0);
+});
 
 test("default timers keep the global receiver for autosave, manual flush and cancellation", async (t) => {
   const timers = new Map();

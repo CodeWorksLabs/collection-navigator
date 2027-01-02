@@ -31,8 +31,10 @@ import {
 import { CollectionView } from "../lib/collection-navigation";
 import { validateDocument } from "../lib/collection-validation";
 import {
+  cancelWorkingDraft,
   captureWorkingDraft,
-  confirmWorkingDraftDiscard,
+  guardWorkingDraftRoute,
+  guardWorkingDraftUnload,
   recoveredWorkingState,
   WorkingDraftSession,
 } from "../lib/working-drafts";
@@ -129,34 +131,12 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   beforeUnload(event) {
-    if (
-      (this.dirty || this.workingSession?.pending) &&
-      !this.workingSession?.matches(captureWorkingDraft(this))
-    ) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
+    guardWorkingDraftUnload(this, event);
   }
 
   @action
   async routeWillChange(transition) {
-    if (
-      transition.isAborted ||
-      this.allowExit ||
-      (!this.dirty && !this.workingSession?.pending)
-    ) {
-      return;
-    }
-    transition.abort();
-    try {
-      await this.saveWorkingDraft();
-      this.allowExit = true;
-      transition.retry();
-    } catch {
-      // Stay on the editor if the server has not acknowledged durable recovery.
-      this.workingError =
-        "Your working draft could not be saved. Keep this tab open and try Save draft again before leaving.";
-    }
+    await guardWorkingDraftRoute(this, transition);
   }
 
   startWorkingSession(entry, payload) {
@@ -1044,42 +1024,28 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async cancelCollection() {
-    if (this.busy) {
-      return;
-    }
-    this.importer.invalidate();
-    if (!(await confirmWorkingDraftDiscard(this))) {
-      return;
-    }
-    this.busy = true;
-    try {
-      const session = this.workingSession;
-      if (session.pending || session.revision) {
-        await session.discard();
-      }
-      this.workingDrafts = this.workingDrafts.filter(
-        (draft) => draft.id !== session.id
-      );
-      this.workingListGeneration++;
-    } catch (error) {
-      popupAjaxError(error);
-      this.busy = false;
-      return;
-    }
-    this.lookupGeneration++;
-    if (this.record) {
-      this.accept(this.record);
-      this.message = `Unsaved changes discarded. Showing loaded revision ${this.record.revision}.`;
-    } else {
-      this.resetNewDraft();
-      this.message =
-        "New collection draft discarded. No collection was created.";
-    }
-    this.find = "";
-    this.topicQuery = "";
-    this.results = [];
-    this.newLabel = "New group";
-    this.busy = false;
+    await cancelWorkingDraft(this, {
+      onError: popupAjaxError,
+      onDiscard: (session) => {
+        this.workingDrafts = this.workingDrafts.filter(
+          (draft) => draft.id !== session.id
+        );
+        this.workingListGeneration++;
+        this.lookupGeneration++;
+        if (this.record) {
+          this.accept(this.record);
+          this.message = `Unsaved changes discarded. Showing loaded revision ${this.record.revision}.`;
+        } else {
+          this.resetNewDraft();
+          this.message =
+            "New collection draft discarded. No collection was created.";
+        }
+        this.find = "";
+        this.topicQuery = "";
+        this.results = [];
+        this.newLabel = "New group";
+      },
+    });
   }
 
   accept(data) {

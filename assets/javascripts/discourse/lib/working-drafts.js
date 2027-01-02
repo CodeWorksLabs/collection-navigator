@@ -29,6 +29,98 @@ export async function confirmWorkingDraftDiscard(editor) {
   });
 }
 
+// Shared production orchestration: the GJS actions delegate here so sequencing
+// regressions exercise the same decisions as the live editor.
+export async function cancelWorkingDraft(editor, { onDiscard, onError }) {
+  if (editor.busy) {
+    return false;
+  }
+  const session = editor.workingSession;
+  editor.importer.invalidate();
+  if (
+    !(await confirmWorkingDraftDiscard(editor)) ||
+    editor.busy ||
+    editor.workingSession !== session ||
+    editor.isDestroying ||
+    editor.isDestroyed
+  ) {
+    return false;
+  }
+  editor.busy = true;
+  try {
+    if (session.disposed || session.removing) {
+      throw new Error(
+        "This working draft is already closing. Reload the draft list before continuing."
+      );
+    }
+    if (
+      session.pending ||
+      session.revision ||
+      session.inFlight ||
+      session.rejectedError
+    ) {
+      // pending can be null and revision zero while a first save has already
+      // committed or is still unresolved. Never reset before revision-checked
+      // cleanup acknowledges success. Ambiguous/failed outcomes remain visible.
+      await session.discard();
+    }
+    if (
+      editor.workingSession !== session ||
+      editor.isDestroying ||
+      editor.isDestroyed
+    ) {
+      return false;
+    }
+    onDiscard(session);
+    return true;
+  } catch (error) {
+    editor.workingError =
+      "Working draft was not discarded. Keep this tab open and reload the draft list to reconcile the saved revision before trying again.";
+    onError(error);
+    return false;
+  } finally {
+    editor.busy = false;
+  }
+}
+
+function unsafeWorkingDraft(editor) {
+  const session = editor.workingSession;
+  if (session?.rejectedError) {
+    return true;
+  }
+  if (!editor.dirty && !session?.pending && !session?.inFlight) {
+    return false;
+  }
+  return !session?.matches(captureWorkingDraft(editor));
+}
+
+export function guardWorkingDraftUnload(editor, event) {
+  if (unsafeWorkingDraft(editor)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+}
+
+export async function guardWorkingDraftRoute(editor, transition) {
+  if (transition.isAborted || editor.allowExit || !unsafeWorkingDraft(editor)) {
+    return;
+  }
+  transition.abort();
+  try {
+    await editor.saveWorkingDraft();
+    // Typing/rejection can occur while an older request is in flight. Its
+    // acknowledgement alone is not proof that the current editor is safe.
+    if (unsafeWorkingDraft(editor)) {
+      throw new Error("Current working state has not been acknowledged.");
+    }
+    editor.allowExit = true;
+    transition.retry();
+  } catch {
+    editor.workingError =
+      "Your working draft could not be saved. Keep this tab open and try Save draft again before leaving.";
+  }
+}
+
 export function captureWorkingDraft(editor) {
   const state = { document: editor.draft };
   STATE_KEYS.forEach((key) => {

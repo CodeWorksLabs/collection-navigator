@@ -4,13 +4,21 @@
 
 - Bound application-side active-draft materialization and use a database-only
   quota lookup instead of deserializing retained discard history. Keep tombstones
-  and reject delayed writes to discarded drafts. The added native PostgreSQL
-  regression is pending execution; this is not a database-scan performance claim.
+  and reject delayed writes to discarded drafts. The focused nine-example native
+  file passed on `c05b980`; this is not a database-scan performance claim.
 - Keep a newer rejected draft's actionable error visible when an older write
   finishes; cancel obsolete timers and allow a corrected valid edit to save.
 - Confirm Cancel for pending picker-only or label-only work before its first
   acknowledgement; declining leaves that unfinished work intact. Focused local
   regressions pass; these corrections have not received a new browser run.
+- Wait for unresolved saves and revision-checked private-draft cleanup before
+  Cancel clears the editor or reports success. Failed or ambiguous cleanup keeps
+  the unfinished editor and a visible unresolved status, without deleting a
+  newer draft from another tab.
+- Warn on reload and prevent ordinary navigation for rejected working-state-only
+  edits. Recheck the current state after an older save finishes before retrying
+  navigation. Production Cancel and exit coordinators are tested with synthetic
+  deferred responses; this is not a new live browser race-reproduction claim.
 
 - Add autosaved administrator working drafts plus **Save draft**, **Resume draft**
   and confirmed **Discard draft**, separate from applying collection navigation.
