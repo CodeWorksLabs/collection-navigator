@@ -13,6 +13,22 @@ const STATE_KEYS = [
 ];
 const MAX_BYTES = 4 * 1024 * 1024 + 262144;
 
+export async function confirmWorkingDraftDiscard(editor) {
+  const session = editor.workingSession;
+  if (
+    !editor.dirty &&
+    !session?.revision &&
+    !session?.pending &&
+    !session?.rejectedError
+  ) {
+    return true;
+  }
+  return editor.dialog.yesNoConfirm({
+    message:
+      "Discard this working draft, including saved draft copies and unfinished item edits? The saved collection will not change.",
+  });
+}
+
 export function captureWorkingDraft(editor) {
   const state = { document: editor.draft };
   STATE_KEYS.forEach((key) => {
@@ -106,6 +122,7 @@ export class WorkingDraftSession {
     this.inFlight = null;
     this.disposed = false;
     this.removing = false;
+    this.rejectedError = null;
   }
 
   get safe() {
@@ -137,6 +154,7 @@ export class WorkingDraftSession {
     }
     try {
       this.setPending(payload);
+      this.rejectedError = null;
       this.onStatus(this.safe ? "saved" : "pending");
       if (this.timer !== null) {
         this.unschedule(this.timer);
@@ -148,8 +166,13 @@ export class WorkingDraftSession {
         }, this.delay);
       }
     } catch (error) {
+      if (this.timer !== null) {
+        this.unschedule(this.timer);
+        this.timer = null;
+      }
       this.saved = null;
       this.pending = null;
+      this.rejectedError = error;
       this.onStatus("error", error);
       throw error;
     }
@@ -187,11 +210,15 @@ export class WorkingDraftSession {
         this.revision = result.revision;
         this.saved = pending.signature;
         if (!this.disposed && !this.removing) {
-          this.onStatus(this.safe ? "saved" : "pending", null, result);
+          this.onStatus(
+            this.rejectedError ? "error" : this.safe ? "saved" : "pending",
+            this.rejectedError,
+            result
+          );
         }
       } catch (error) {
         if (!this.disposed && !this.removing) {
-          this.onStatus("error", error);
+          this.onStatus("error", this.rejectedError || error);
         }
         throw error;
       }

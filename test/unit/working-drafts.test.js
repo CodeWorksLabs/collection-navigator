@@ -3,6 +3,7 @@ import test from "node:test";
 import { freshDocument } from "../../assets/javascripts/discourse/lib/collection-editor.js";
 import {
   captureWorkingDraft,
+  confirmWorkingDraftDiscard,
   recoveredWorkingState,
   WorkingDraftSession,
 } from "../../assets/javascripts/discourse/lib/working-drafts.js";
@@ -228,6 +229,168 @@ test("parallel manual saves do not issue competing revisions", async () => {
   await Promise.all([a, b]);
   assert.equal(writes, 1);
   assert.equal(f.session.revision, 1);
+});
+
+test("an older acknowledgement preserves the actionable error for newer oversized work", async () => {
+  const response = deferred();
+  const writes = [];
+  const f = fixture({
+    write: (id, value, revision) => {
+      writes.push({ id, value, revision });
+      return response.promise;
+    },
+  });
+  f.session.changed(payload("Valid older snapshot"));
+  const flushing = f.session.flush();
+  let rejected;
+  assert.throws(
+    () => f.session.changed(payload("x".repeat(5 * 1024 * 1024))),
+    (error) => {
+      rejected = error;
+      return /too large/.test(error.message);
+    }
+  );
+  response.resolve({ id: "working-id", revision: 1 });
+  await flushing;
+  assert.equal(f.statuses.at(-1).status, "error");
+  assert.equal(f.statuses.at(-1).error, rejected);
+  assert.equal(f.session.pending, null);
+  assert.equal(f.session.safe, false);
+  assert.equal(f.timers.size, 0);
+  await f.session.flush();
+  assert.equal(writes.length, 1, "no snapshot exists to retry automatically");
+});
+
+test("a newer rejected snapshot cancels its obsolete timer and survives an older write failure", async () => {
+  const response = deferred();
+  const f = fixture({ write: () => response.promise });
+  f.session.changed(payload("In flight"));
+  const flushing = f.session.flush();
+  f.session.changed(payload("Queued before rejection"));
+  assert.equal(f.timers.size, 1);
+  assert.throws(
+    () => f.session.changed(payload("x".repeat(5 * 1024 * 1024))),
+    /too large/
+  );
+  const rejected = f.statuses.at(-1).error;
+  assert.equal(f.timers.size, 0);
+  response.reject(new Error("older request offline"));
+  await assert.rejects(flushing, /older request offline/);
+  assert.equal(f.statuses.at(-1).status, "error");
+  assert.equal(f.statuses.at(-1).error, rejected);
+  await f.session.flush();
+  assert.equal(f.statuses.at(-1).error, rejected);
+});
+
+test("a valid edit after a rejected snapshot clears that error and saves only the corrected work", async () => {
+  const response = deferred();
+  const writes = [];
+  const f = fixture({
+    write: async (id, value, revision) => {
+      writes.push({ value, revision });
+      return writes.length === 1
+        ? response.promise
+        : { id, revision: revision + 1 };
+    },
+  });
+  f.session.changed(payload("Older"));
+  const flushing = f.session.flush();
+  assert.throws(
+    () => f.session.changed(payload("x".repeat(5 * 1024 * 1024))),
+    /too large/
+  );
+  f.session.changed(payload("Corrected current work"));
+  assert.equal(f.statuses.at(-1).status, "pending");
+  assert.equal(f.statuses.at(-1).error, undefined);
+  response.resolve({ id: "working-id", revision: 1 });
+  await flushing;
+  assert.equal(f.session.safe, true);
+  assert.equal(f.statuses.at(-1).status, "saved");
+  assert.deepEqual(
+    writes.map((entry) => entry.revision),
+    [0, 1]
+  );
+  assert.equal(writes[1].value.state.document.name, "Corrected current work");
+});
+
+test("Cancel confirms pending picker-only and label-only work before its first acknowledgement", async (t) => {
+  for (const savedCollection of [false, true]) {
+    for (const change of ["pickerSelected", "newLabel"]) {
+      await t.test(
+        `${savedCollection ? "existing" : "new"} ${change}`,
+        async () => {
+          const e = editor();
+          if (!savedCollection) {
+            e.record = null;
+          }
+          e.dirty = false;
+          e[change] =
+            change === "pickerSelected"
+              ? [{ id: 42, title: "Picked" }]
+              : "Pending label";
+          const f = fixture();
+          e.workingSession = f.session;
+          f.session.changed(captureWorkingDraft(e));
+          const pending = f.session.pending;
+          const state = JSON.stringify(captureWorkingDraft(e));
+          let confirmations = 0;
+          let accept = false;
+          e.dialog = {
+            yesNoConfirm: async ({ message }) => {
+              confirmations++;
+              assert.match(message, /unfinished item edits/);
+              return accept;
+            },
+          };
+          assert.equal(await confirmWorkingDraftDiscard(e), false);
+          assert.equal(confirmations, 1);
+          assert.equal(f.session.revision, 0);
+          assert.equal(f.session.pending, pending);
+          assert.equal(f.session.disposed, false);
+          assert.equal(JSON.stringify(captureWorkingDraft(e)), state);
+          assert.equal(f.timers.size, 1);
+          assert.equal(f.removals.length, 0);
+          accept = true;
+          assert.equal(await confirmWorkingDraftDiscard(e), true);
+          await f.session.discard();
+          assert.equal(confirmations, 2);
+          assert.equal(f.timers.size, 0);
+          assert.deepEqual(f.removals, [{ id: "working-id", revision: 0 }]);
+          assert.equal(f.writes.length, 0);
+        }
+      );
+    }
+  }
+});
+
+test("Cancel skips only pristine work and still confirms acknowledged, dirty or rejected work", async () => {
+  const e = editor();
+  const f = fixture();
+  e.workingSession = f.session;
+  e.dirty = false;
+  let confirmations = 0;
+  e.dialog = {
+    yesNoConfirm: async () => {
+      confirmations++;
+      return false;
+    },
+  };
+  assert.equal(await confirmWorkingDraftDiscard(e), true);
+  assert.equal(confirmations, 0);
+  e.dirty = true;
+  assert.equal(await confirmWorkingDraftDiscard(e), false);
+  e.dirty = false;
+  f.session.revision = 1;
+  assert.equal(await confirmWorkingDraftDiscard(e), false);
+  f.session.revision = 0;
+  assert.throws(
+    () => f.session.changed(payload("x".repeat(5 * 1024 * 1024))),
+    /too large/
+  );
+  assert.equal(f.session.pending, null);
+  assert.equal(await confirmWorkingDraftDiscard(e), false);
+  assert.equal(confirmations, 3);
+  assert.equal(f.removals.length, 0);
 });
 
 test("discard cancels queued autosave and delayed callbacks cannot recreate a draft", async () => {

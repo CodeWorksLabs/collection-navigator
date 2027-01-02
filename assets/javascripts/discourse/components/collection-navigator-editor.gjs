@@ -32,6 +32,7 @@ import { CollectionView } from "../lib/collection-navigation";
 import { validateDocument } from "../lib/collection-validation";
 import {
   captureWorkingDraft,
+  confirmWorkingDraftDiscard,
   recoveredWorkingState,
   WorkingDraftSession,
 } from "../lib/working-drafts";
@@ -1047,13 +1048,7 @@ export default class CollectionNavigatorEditor extends Component {
       return;
     }
     this.importer.invalidate();
-    if (
-      (this.dirty || this.workingSession.revision > 0) &&
-      !(await this.dialog.yesNoConfirm({
-        message:
-          "Discard this working draft, including saved draft copies and unfinished item edits? The saved collection will not change.",
-      }))
-    ) {
+    if (!(await confirmWorkingDraftDiscard(this))) {
       return;
     }
     this.busy = true;

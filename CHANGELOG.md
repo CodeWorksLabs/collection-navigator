@@ -2,6 +2,16 @@
 
 ## 0.1.0-rc.2 — private working drafts
 
+- Bound application-side active-draft materialization and use a database-only
+  quota lookup instead of deserializing retained discard history. Keep tombstones
+  and reject delayed writes to discarded drafts. The added native PostgreSQL
+  regression is pending execution; this is not a database-scan performance claim.
+- Keep a newer rejected draft's actionable error visible when an older write
+  finishes; cancel obsolete timers and allow a corrected valid edit to save.
+- Confirm Cancel for pending picker-only or label-only work before its first
+  acknowledgement; declining leaves that unfinished work intact. Focused local
+  regressions pass; these corrections have not received a new browser run.
+
 - Add autosaved administrator working drafts plus **Save draft**, **Resume draft**
   and confirmed **Discard draft**, separate from applying collection navigation.
 - Preserve incomplete item panels, picker selections and Undo state; retain the

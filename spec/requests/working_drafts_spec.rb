@@ -153,4 +153,47 @@ RSpec.describe "Collection Navigator private working drafts" do
       expect(response.parsed_body["drafts"].length).to eq(2)
     end
   end
+
+  it "bounds active enumeration and quota work despite substantial retained tombstones" do
+    sign_in(admin)
+    store = CollectionNavigator::WorkingDraftStore
+    discarded_id = SecureRandom.uuid
+    store.discard!(actor: admin, id: discarded_id, expected_revision: 0)
+    row = PluginStoreRow.find_by!(plugin_name: store::NAMESPACE, key: store.key(admin, discarded_id))
+    template = row.attributes.except("id")
+    PluginStoreRow.insert_all!(Array.new(999) { template.merge("key" => store.key(admin, SecureRandom.uuid)) })
+    tombstones_before = PluginStoreRow.where(plugin_name: store::NAMESPACE).order(:key).pluck(:key, :value)
+    ids = Array.new(store::MAX_DRAFTS) { SecureRandom.uuid }
+    ids.each { |id| save_draft(id); expect(response.status).to eq(200) }
+    store.write!(actor: other_admin, id: SecureRandom.uuid, expected_revision: 0, payload: payload.deep_stringify_keys)
+
+    RSpec::Mocks.with_temporary_scope do
+      expect(PluginStore).to receive(:cast_value).exactly(store::MAX_DRAFTS).times.and_call_original
+      expect(store.list(admin).map { |entry| entry[:id] }).to match_array(ids)
+    end
+    RSpec::Mocks.with_temporary_scope do
+      expect(PluginStore).not_to receive(:cast_value)
+      expect {
+        store.write!(actor: admin, id: SecureRandom.uuid, expected_revision: 0, payload: payload.deep_stringify_keys)
+      }.to raise_error(CollectionNavigator::Schema::Invalid, /20 working drafts/)
+    end
+    save_draft(ids.first, revision: 1)
+    expect(response.status).to eq(200)
+    delete url(ids.first), params: { expected_revision: 2 }, as: :json
+    expect(response.status).to eq(200)
+    replacement = SecureRandom.uuid
+    save_draft(replacement)
+    expect(response.status).to eq(200)
+    save_draft(discarded_id)
+    expect(response.status).to eq(409)
+    save_draft(discarded_id, revision: 1)
+    expect(response.status).to eq(409)
+    save_draft(ids.first, revision: 3)
+    expect(response.status).to eq(409)
+    expect(store.list(admin).map { |entry| entry[:id] }).to match_array(ids.drop(1) + [replacement])
+    expect(store.list(other_admin).length).to eq(1)
+    expect(PluginStoreRow.where(plugin_name: store::NAMESPACE, key: tombstones_before.map(&:first)).order(:key).pluck(:key, :value)).to eq(tombstones_before)
+    expect(CollectionNavigator::Collection.count).to eq(0)
+    expect(CollectionNavigator::SavedRevision.count).to eq(0)
+  end
 end

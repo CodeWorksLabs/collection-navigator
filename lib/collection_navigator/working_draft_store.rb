@@ -14,12 +14,18 @@ module CollectionNavigator
       "#{actor.id}/#{id.downcase}"
     end
 
-    def self.list(actor)
+    def self.active_rows(actor)
+      # Filter in PostgreSQL, not Ruby: retained discard tombstones must never
+      # be deserialized merely to list/count the owner's active drafts.
       PluginStoreRow.where(plugin_name: NAMESPACE).where("key LIKE ?", "#{actor.id}/%")
-        .filter_map do |row|
-          entry = PluginStore.cast_value(row.type_name, row.value)
-          metadata(entry) if entry["payload"]
-        end.sort_by { |entry| entry[:updated_at] }.reverse
+        .where("jsonb_typeof(value::jsonb -> 'payload') = 'object'")
+    end
+
+    def self.list(actor)
+      active_rows(actor).limit(MAX_DRAFTS).map do |row|
+        entry = PluginStore.cast_value(row.type_name, row.value)
+        metadata(entry)
+      end.sort_by { |entry| entry[:updated_at] }.reverse
     end
 
     def self.read(actor, id)
@@ -76,7 +82,7 @@ module CollectionNavigator
         if (previous && !previous["payload"]) || (previous ? previous["revision"] : 0) != expected
           raise Store::Conflict, "This working draft changed in another tab or was discarded. Keep this tab open; do not overwrite the other draft."
         end
-        if !previous && list(actor).length >= MAX_DRAFTS
+        if !previous && active_rows(actor).offset(MAX_DRAFTS - 1).exists?
           raise Schema::Invalid, "You have #{MAX_DRAFTS} working drafts. Discard an unwanted draft before saving another."
         end
         entry = { "id" => id.downcase, "revision" => expected + 1, "updated_at" => Time.now.utc.iso8601(6), "payload" => payload }

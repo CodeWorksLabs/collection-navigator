@@ -6,9 +6,25 @@
 
 The RC2 candidate adds automatic private drafts, Save draft and recovery.
 These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
-81 passing tests, including 15 working-draft coordinator/snapshot regressions.
+90 passing test cases, including 24 working-draft coordinator/snapshot cases
+(20 top-level tests and four nested cases).
 The owner also ran the existing JavaScript, template, stylesheet and formatting
 checks. These local results do not establish browser recovery.
+
+The three-finding correction batch adds deferred-response regressions for a newer
+oversized snapshot's retained error, an older failed request, and recovery after a
+corrected valid edit. The production Cancel-confirmation helper is exercised for
+picker-only and label-only work on new and existing collections before the first
+acknowledgement, including declining confirmation without losing the work. These
+are coordinator/helper tests, not live GJS/browser execution of the corrections.
+
+One additional native request example is written but not yet run. It seeds 1,000
+retained tombstones and checks active-only deserialization, the real 20-draft
+quota, owner isolation, update/discard/replacement at the quota and delayed-write
+rejection. It also preserves all pre-existing tombstone values and saved records.
+The database-side JSON predicate and exact Core PluginStore serialization still
+require verification in the approved native lab. Bounded Ruby materialization is
+not a claim that the database scan cost is independent of retained history.
 
 Eight new native request examples cover admin/owner isolation, incomplete form
 recovery, saved-collection/history preservation, base revisions, competing writes,
