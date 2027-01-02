@@ -6,8 +6,8 @@
 
 The RC2 candidate adds automatic private drafts, Save draft and recovery.
 These changes are not in tag `v0.1.0-rc.1`. The existing Node runner currently has
-106 passing test cases, including 40 working-draft coordinator/snapshot cases
-(32 top-level tests and eight nested cases).
+127 passing test cases, including 61 working-draft coordinator/snapshot cases
+(43 top-level tests and 18 nested cases).
 The owner also ran the existing JavaScript, template, stylesheet and formatting
 checks. These local results do not establish browser recovery.
 
@@ -40,6 +40,17 @@ navigation preservation; and a newer rejection while an older navigation save
 finishes. The original guards carried into these production helpers failed the
 new assertions before correction. These synthetic-response checks do not claim
 new live GJS/browser execution, race reproduction or GitHub upgrade proof.
+
+The replacement correction wires Resume, collection Load and saved-version
+Restore to one production coordinator. It preserves unsafe current work or stops;
+it never treats Restore confirmation as permission to discard that work. Tests
+cover rejected new/existing label/picker state for Resume/Load and existing-state
+Restore (a new form has no saved version to restore), successful/private/pristine
+paths, failed saves/requests, declined or stale confirmation, and state/session/
+record changes while saving or fetching. No replacement occurs after a stale
+response. A completed Restore can be reported without replacing newer unfinished
+editor state or silently changing its base revision. These are synthetic-response
+production-flow regressions, not live browser or backend Restore execution.
 
 Eight new native request examples cover admin/owner isolation, incomplete form
 recovery, saved-collection/history preservation, base revisions, competing writes,

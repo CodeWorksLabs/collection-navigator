@@ -19,6 +19,11 @@
   edits. Recheck the current state after an older save finishes before retrying
   navigation. Production Cancel and exit coordinators are tested with synthetic
   deferred responses; this is not a new live browser race-reproduction claim.
+- Preserve unsafe current work before Resume, collection Load or saved-version
+  Restore; stop the replacement if preservation fails. Recheck the originating
+  session and working state after confirmation, saving and requests. A stale
+  response never replaces newer unfinished work; a completed Restore is reported
+  separately if its returned document can no longer be safely accepted.
 
 - Add autosaved administrator working drafts plus **Save draft**, **Resume draft**
   and confirmed **Discard draft**, separate from applying collection navigation.

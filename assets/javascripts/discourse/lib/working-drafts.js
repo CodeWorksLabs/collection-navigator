@@ -121,6 +121,80 @@ export async function guardWorkingDraftRoute(editor, transition) {
   }
 }
 
+export async function replaceWorkingDraft(
+  editor,
+  { confirm, request, apply, onError, onSuperseded }
+) {
+  if (editor.busy) {
+    return false;
+  }
+  const session = editor.workingSession;
+  const record = editor.record;
+  const isCurrent = () =>
+    editor.workingSession === session &&
+    editor.record === record &&
+    !editor.isDestroying &&
+    !editor.isDestroyed;
+  const snapshot = () => JSON.stringify(captureWorkingDraft(editor));
+  const changedError = () =>
+    new Error(
+      "Current working state changed while waiting. The editor has not been replaced."
+    );
+  let ownsBusy = false;
+  try {
+    const original = snapshot();
+    if (confirm && !(await confirm())) {
+      return false;
+    }
+    if (!isCurrent() || editor.busy) {
+      return false;
+    }
+    if (snapshot() !== original) {
+      throw changedError();
+    }
+    editor.busy = true;
+    ownsBusy = true;
+    if (!session || session.disposed || session.removing) {
+      throw new Error(
+        "This working draft is closing. Wait before replacing the editor."
+      );
+    }
+    if (unsafeWorkingDraft(editor)) {
+      await editor.saveWorkingDraft();
+    }
+    if (!isCurrent()) {
+      return false;
+    }
+    if (snapshot() !== original || unsafeWorkingDraft(editor)) {
+      throw changedError();
+    }
+    const result = await request();
+    if (!isCurrent()) {
+      return false;
+    }
+    if (snapshot() !== original || unsafeWorkingDraft(editor)) {
+      // A Restore POST may have completed even though newer editor work now
+      // prevents accepting its returned document. Report that known outcome,
+      // but never overwrite the current unfinished state or rebase it silently.
+      onSuperseded?.(result);
+      throw changedError();
+    }
+    apply(result);
+    return true;
+  } catch (error) {
+    if (isCurrent()) {
+      editor.workingError =
+        "Current unfinished work was not replaced. Keep this tab open; save it or explicitly Cancel it before trying again.";
+      onError(error);
+    }
+    return false;
+  } finally {
+    if (ownsBusy && !editor.isDestroying && !editor.isDestroyed) {
+      editor.busy = false;
+    }
+  }
+}
+
 export function captureWorkingDraft(editor) {
   const state = { document: editor.draft };
   STATE_KEYS.forEach((key) => {

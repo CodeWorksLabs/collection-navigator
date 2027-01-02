@@ -36,6 +36,7 @@ import {
   guardWorkingDraftRoute,
   guardWorkingDraftUnload,
   recoveredWorkingState,
+  replaceWorkingDraft,
   WorkingDraftSession,
 } from "../lib/working-drafts";
 
@@ -289,60 +290,53 @@ export default class CollectionNavigatorEditor extends Component {
 
   @action
   async resumeWorkingDraft(entry) {
-    if (this.busy) {
-      return;
-    }
-    this.busy = true;
-    try {
-      if (this.dirty || this.workingSession?.pending) {
-        await this.saveWorkingDraft();
-      }
-      const saved = await ajax(
-        `/collection-navigator/admin/working-drafts/${entry.id}.json`
-      );
-      if (this.isDestroying || this.isDestroyed) {
-        return;
-      }
-      const state = recoveredWorkingState(saved.payload);
-      let record = null;
-      let conflict = false;
-      if (saved.payload.collection_id) {
-        record = await ajax(
-          `/collection-navigator/admin/collections/${saved.payload.collection_id}.json`
+    await replaceWorkingDraft(this, {
+      onError: popupAjaxError,
+      request: async () => {
+        const saved = await ajax(
+          `/collection-navigator/admin/working-drafts/${entry.id}.json`
         );
         if (this.isDestroying || this.isDestroyed) {
-          return;
+          return null;
         }
-        conflict = record.revision !== saved.payload.base_revision;
-        // Keep the original base: Save collection must still reject stale edits.
-        record = { ...record, revision: saved.payload.base_revision };
-      }
-      this.workingPaused = true;
-      if (record) {
-        this.accept(record);
-      } else {
-        this.resetNewDraft();
-      }
-      this.importer.invalidate();
-      this.draft = state.document;
-      Object.entries(state).forEach(([key, value]) => {
-        if (key !== "document") {
-          this[key] = value;
+        const state = recoveredWorkingState(saved.payload);
+        let record = null;
+        let conflict = false;
+        if (saved.payload.collection_id) {
+          record = await ajax(
+            `/collection-navigator/admin/collections/${saved.payload.collection_id}.json`
+          );
+          conflict = record.revision !== saved.payload.base_revision;
+          // Keep the original base: Save collection must still reject stale edits.
+          record = { ...record, revision: saved.payload.base_revision };
         }
-      });
-      this.preview = null;
-      this.startWorkingSession(saved, captureWorkingDraft(this));
-      this.message = conflict
-        ? "Working draft recovered, but the saved collection has changed. Save collection will refuse a stale overwrite; export your draft and reload to merge."
-        : "Working draft recovered, including unfinished item edits. No collection was saved.";
-    } catch (error) {
-      popupAjaxError(error);
-    } finally {
-      this.workingPaused = false;
-      if (!this.isDestroying && !this.isDestroyed) {
-        this.busy = false;
-      }
-    }
+        return { saved, state, record, conflict };
+      },
+      apply: ({ saved, state, record, conflict }) => {
+        this.workingPaused = true;
+        try {
+          if (record) {
+            this.accept(record);
+          } else {
+            this.resetNewDraft();
+          }
+          this.importer.invalidate();
+          this.draft = state.document;
+          Object.entries(state).forEach(([key, value]) => {
+            if (key !== "document") {
+              this[key] = value;
+            }
+          });
+          this.preview = null;
+          this.startWorkingSession(saved, captureWorkingDraft(this));
+          this.message = conflict
+            ? "Working draft recovered, but the saved collection has changed. Save collection will refuse a stale overwrite; export your draft and reload to merge."
+            : "Working draft recovered, including unfinished item edits. No collection was saved.";
+        } finally {
+          this.workingPaused = false;
+        }
+      },
+    });
   }
 
   @action
@@ -976,30 +970,24 @@ export default class CollectionNavigatorEditor extends Component {
   @action
   async load(event) {
     this.importer.invalidate();
-    if (this.busy) {
-      return;
-    }
     const id = event.target.value;
-    this.busy = true;
-    try {
-      if (this.dirty || this.workingSession?.pending) {
-        await this.saveWorkingDraft();
-      }
-      this.historyGeneration++;
-      this.versions = [];
-      if (!id) {
-        this.resetNewDraft();
-        return;
-      }
-      this.accept(
-        await ajax(`/collection-navigator/admin/collections/${id}.json`)
-      );
-    } catch (e) {
-      event.target.value = this.record?.id || "";
-      popupAjaxError(e);
-    } finally {
-      this.busy = false;
-    }
+    await replaceWorkingDraft(this, {
+      onError: (error) => {
+        event.target.value = this.record?.id || "";
+        popupAjaxError(error);
+      },
+      request: () =>
+        id ? ajax(`/collection-navigator/admin/collections/${id}.json`) : null,
+      apply: (record) => {
+        this.historyGeneration++;
+        this.versions = [];
+        if (record) {
+          this.accept(record);
+        } else {
+          this.resetNewDraft();
+        }
+      },
+    });
   }
 
   resetNewDraft() {
@@ -1265,34 +1253,26 @@ export default class CollectionNavigatorEditor extends Component {
         "These saved versions are no longer current. Open Saved versions again.";
       return;
     }
-    if (
-      this.busy ||
-      !(await this.dialog.yesNoConfirm({
-        message: `Restore saved revision ${version.revision} of “${record.document.name}” as a new revision? Your unfinished work will be kept as a separate working draft.`,
-      }))
-    ) {
-      return;
-    }
-    if (record !== this.record || this.isDestroying || this.isDestroyed) {
-      return;
-    }
-    this.busy = true;
-    try {
-      if (this.dirty || this.workingSession?.pending) {
-        await this.saveWorkingDraft();
-      }
-      this.accept(
-        await ajax(
+    await replaceWorkingDraft(this, {
+      confirm: () =>
+        this.dialog.yesNoConfirm({
+          message: `Restore saved revision ${version.revision} of “${record.document.name}” as a new revision? Your unfinished work will be kept as a separate working draft.`,
+        }),
+      onError: popupAjaxError,
+      request: () =>
+        ajax(
           `/collection-navigator/admin/collections/${record.id}/restore/${version.revision}.json`,
           { type: "POST", data: { expected_revision: record.revision } }
-        )
-      );
-      this.message = `Restored as revision ${this.record.revision}.`;
-    } catch (e) {
-      popupAjaxError(e);
-    } finally {
-      this.busy = false;
-    }
+        ),
+      apply: (restored) => {
+        this.accept(restored);
+        this.message = `Restored as revision ${this.record.revision}.`;
+      },
+      onSuperseded: (restored) => {
+        this.savedCatalog = catalogWithRecord(this.catalog, restored);
+        this.message = `Saved revision ${restored.revision} was restored, but your unfinished work changed while waiting. It has not been replaced; save or cancel it before reloading the collection.`;
+      },
+    });
   }
 
   <template>

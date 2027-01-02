@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { freshDocument } from "../../assets/javascripts/discourse/lib/collection-editor.js";
+import {
+  freshDocument,
+  savedVersionMatches,
+} from "../../assets/javascripts/discourse/lib/collection-editor.js";
 import {
   cancelWorkingDraft,
   captureWorkingDraft,
@@ -8,6 +11,7 @@ import {
   guardWorkingDraftRoute,
   guardWorkingDraftUnload,
   recoveredWorkingState,
+  replaceWorkingDraft,
   WorkingDraftSession,
 } from "../../assets/javascripts/discourse/lib/working-drafts.js";
 
@@ -118,6 +122,328 @@ function transition() {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function replacementFlow(kind, overrides = {}) {
+  const f = cancelFlow(overrides.session);
+  const requests = [];
+  const applied = [];
+  const superseded = [];
+  const originRecord = f.e.record;
+  const replace = () =>
+    replaceWorkingDraft(f.e, {
+      confirm:
+        kind === "restore"
+          ? overrides.confirm || (async () => true)
+          : undefined,
+      request: async () => {
+        requests.push({
+          kind,
+          id: originRecord?.id,
+          expected_revision: originRecord?.revision,
+        });
+        return overrides.request
+          ? overrides.request()
+          : { id: "replacement", revision: 7 };
+      },
+      apply: (result) => {
+        applied.push(result);
+        f.session.dispose();
+        f.e.record = result;
+        f.e.draft = freshDocument();
+        f.e.newLabel = "Replacement label";
+        f.e.pickerSelected = [];
+        f.e.workingSession = fixture().session;
+      },
+      onError: (error) => f.errors.push(error),
+      onSuperseded: (result) => superseded.push(result),
+    });
+  return { ...f, replace, requests, applied, superseded };
+}
+
+test("production Resume/Load/Restore block replacement of rejected label or picker work", async (t) => {
+  for (const kind of ["resume", "load", "restore"]) {
+    for (const existing of [false, true]) {
+      if (kind === "restore" && !existing) {
+        continue;
+      } // New forms have no saved version.
+      for (const field of ["newLabel", "pickerSelected"]) {
+        await t.test(
+          `${kind} ${existing ? "existing" : "new"} ${field}`,
+          async () => {
+            const f = replacementFlow(kind);
+            if (!existing) {
+              f.e.record = null;
+            }
+            if (field === "newLabel") {
+              f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+            } else {
+              f.e.pickerSelected = Array.from({ length: 20000 }, (_, id) => ({
+                id,
+                title: "x".repeat(250),
+              }));
+            }
+            assert.throws(
+              () => f.session.changed(captureWorkingDraft(f.e)),
+              /too large/
+            );
+            const before = JSON.stringify(captureWorkingDraft(f.e));
+            assert.equal(f.e.dirty, false);
+            assert.equal(f.session.pending, null);
+            assert.equal(await f.replace(), false);
+            assert.equal(
+              f.requests.length,
+              0,
+              "no GET or restore POST before safe preservation"
+            );
+            assert.equal(f.applied.length, 0);
+            assert.equal(f.e.workingSession, f.session);
+            assert.equal(f.session.disposed, false);
+            assert.equal(JSON.stringify(captureWorkingDraft(f.e)), before);
+            assert.equal(
+              f.removals.length,
+              0,
+              "replacement has no implicit discard consent"
+            );
+            assert.match(f.e.workingError, /not replaced/);
+            assert.equal(f.e.busy, false);
+          }
+        );
+      }
+    }
+  }
+  assert.equal(
+    savedVersionMatches(null, { collection_id: "collection", revision: 1 }),
+    false
+  );
+});
+
+test("production replacements preserve valid work before requesting and retain normal revision semantics", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    const f = replacementFlow(kind, {
+      request: () => {
+        assert.equal(f.session.matches(captureWorkingDraft(f.e)), true);
+        assert.equal(f.session.revision, 1);
+        return { id: "replacement", revision: 7 };
+      },
+    });
+    f.e.newLabel = "Unfinished but valid";
+    f.session.changed(captureWorkingDraft(f.e));
+    assert.equal(await f.replace(), true);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].payload.base_revision, 4);
+    assert.equal(f.writes[0].payload.state.newLabel, "Unfinished but valid");
+    assert.deepEqual(f.requests, [
+      { kind, id: "collection", expected_revision: 4 },
+    ]);
+    assert.deepEqual(f.applied, [{ id: "replacement", revision: 7 }]);
+    assert.equal(f.removals.length, 0);
+    assert.equal(f.errors.length, 0);
+  }
+});
+
+test("production replacements leave pristine/acknowledged work usable without unnecessary writes", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    for (const acknowledged of [false, true]) {
+      const f = replacementFlow(kind);
+      if (acknowledged) {
+        f.session.seed(captureWorkingDraft(f.e));
+      }
+      assert.equal(await f.replace(), true);
+      assert.equal(f.writes.length, 0);
+      assert.equal(f.applied.length, 1);
+    }
+  }
+});
+
+test("production Restore decline keeps unfinished work and sends no preservation or restore request", async () => {
+  const f = replacementFlow("restore", { confirm: async () => false });
+  f.e.newLabel = "Original unfinished";
+  const before = JSON.stringify(captureWorkingDraft(f.e));
+  f.session.changed(captureWorkingDraft(f.e));
+  assert.equal(await f.replace(), false);
+  assert.equal(JSON.stringify(captureWorkingDraft(f.e)), before);
+  assert.equal(f.e.workingSession, f.session);
+  assert.equal(f.session.disposed, false);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.removals.length, 0);
+});
+
+test("production Restore rejects stale confirmation after work/session/record changes", async () => {
+  for (const change of ["state", "session", "record", "destroy", "busy"]) {
+    const consent = deferred();
+    const f = replacementFlow("restore", { confirm: () => consent.promise });
+    const replacing = f.replace();
+    if (change === "state") {
+      f.e.newLabel = "Newer work";
+    }
+    if (change === "session") {
+      f.e.workingSession = fixture().session;
+    }
+    if (change === "record") {
+      f.e.record = { ...f.e.record, revision: 5 };
+    }
+    if (change === "destroy") {
+      f.e.isDestroyed = true;
+    }
+    if (change === "busy") {
+      f.e.busy = true;
+    }
+    consent.resolve(true);
+    assert.equal(await replacing, false);
+    assert.equal(f.requests.length, 0);
+    assert.equal(f.applied.length, 0);
+    assert.equal(f.session.disposed, false);
+  }
+});
+
+test("production replacements recheck current work after a delayed preservation response", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    const response = deferred();
+    const f = replacementFlow(kind, {
+      session: { write: () => response.promise },
+    });
+    f.e.newLabel = "Work selected for preservation";
+    f.session.changed(captureWorkingDraft(f.e));
+    const replacing = f.replace();
+    await tick();
+    f.e.newLabel = "x".repeat(5 * 1024 * 1024);
+    assert.throws(
+      () => f.session.changed(captureWorkingDraft(f.e)),
+      /too large/
+    );
+    response.resolve({ id: f.session.id, revision: 1 });
+    assert.equal(await replacing, false);
+    assert.equal(f.requests.length, 0);
+    assert.equal(f.applied.length, 0);
+    assert.equal(f.e.workingSession, f.session);
+    assert.equal(f.session.disposed, false);
+    assert.match(f.e.workingError, /not replaced/);
+  }
+});
+
+test("production replacements do not overwrite work changed while the request is in flight", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    const response = deferred();
+    const f = replacementFlow(kind, { request: () => response.promise });
+    const replacing = f.replace();
+    await tick();
+    f.e.newLabel = "Newer work during request";
+    response.resolve({ id: "replacement", revision: 7 });
+    assert.equal(await replacing, false);
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.applied.length, 0);
+    assert.equal(f.e.newLabel, "Newer work during request");
+    assert.equal(f.session.disposed, false);
+    assert.equal(
+      f.superseded.length,
+      1,
+      "Restore may already have committed; report outcome without replacing current work"
+    );
+    assert.match(f.e.workingError, /not replaced/);
+  }
+});
+
+test("production replacement request/preservation failures retain the original editor", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    for (const phase of ["preserve", "request"]) {
+      const f = replacementFlow(
+        kind,
+        phase === "preserve"
+          ? {
+              session: {
+                write: async () => {
+                  throw new Error("save offline");
+                },
+              },
+            }
+          : {
+              request: async () => {
+                throw new Error("request offline");
+              },
+            }
+      );
+      f.e.newLabel = "Original work";
+      f.session.changed(captureWorkingDraft(f.e));
+      const before = JSON.stringify(captureWorkingDraft(f.e));
+      assert.equal(await f.replace(), false);
+      assert.equal(JSON.stringify(captureWorkingDraft(f.e)), before);
+      assert.equal(f.applied.length, 0);
+      assert.equal(f.e.workingSession, f.session);
+      assert.equal(f.session.disposed, false);
+      assert.equal(f.removals.length, 0);
+      assert.match(f.e.workingError, /not replaced/);
+    }
+  }
+});
+
+test("production replacements reject superseded session/record/destruction during the request", async () => {
+  for (const kind of ["resume", "load", "restore"]) {
+    for (const change of ["session", "record", "destroy"]) {
+      const response = deferred();
+      const f = replacementFlow(kind, { request: () => response.promise });
+      const replacing = f.replace();
+      await tick();
+      if (change === "session") {
+        f.e.workingSession = fixture().session;
+      }
+      if (change === "record") {
+        f.e.record = { id: "new current", revision: 9 };
+      }
+      if (change === "destroy") {
+        f.e.isDestroyed = true;
+      }
+      response.resolve({ id: "old response", revision: 7 });
+      assert.equal(await replacing, false);
+      assert.equal(f.applied.length, 0);
+      assert.equal(
+        f.superseded.length,
+        0,
+        "do not update another session from an old result"
+      );
+      assert.equal(f.session.disposed, false);
+    }
+  }
+});
+
+test("production replacement rejects stale intent even if newer valid work is acknowledged", async () => {
+  const response = deferred();
+  let writes = 0;
+  const f = replacementFlow("load", {
+    session: {
+      write: (id, value, revision) => {
+        writes++;
+        return writes === 1
+          ? response.promise
+          : Promise.resolve({ id, revision: revision + 1 });
+      },
+    },
+  });
+  f.e.newLabel = "Original intent";
+  f.session.changed(captureWorkingDraft(f.e));
+  const replacing = f.replace();
+  await tick();
+  f.e.newLabel = "Newer valid work";
+  f.session.changed(captureWorkingDraft(f.e));
+  response.resolve({ id: f.session.id, revision: 1 });
+  assert.equal(await replacing, false);
+  assert.equal(f.session.matches(captureWorkingDraft(f.e)), true);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.applied.length, 0);
+  assert.equal(f.e.newLabel, "Newer valid work");
+});
+
+test("production Load can select a new form only after retaining the old private work", async () => {
+  const f = replacementFlow("load", { request: () => null });
+  f.e.newLabel = "Keep before new form";
+  f.session.changed(captureWorkingDraft(f.e));
+  assert.equal(await f.replace(), true);
+  assert.equal(f.writes[0].payload.state.newLabel, "Keep before new form");
+  assert.equal(f.writes[0].payload.base_revision, 4);
+  assert.deepEqual(f.applied, [null]);
+  assert.equal(f.e.record, null);
+  assert.equal(f.removals.length, 0);
+});
 
 test("production Cancel waits for the first save and revision-aware discard before success", async () => {
   const response = deferred();
